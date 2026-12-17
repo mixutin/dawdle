@@ -1,0 +1,12 @@
+[package]
+name = "dawdle-storage"
+description = "Ephemeral, partitioned in-memory cookie storage for Dawdle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+dawdle-core = { path = "../dawdle-core" }
+url = "2"
+psl = "2"
