@@ -1,0 +1,6 @@
+{
+  "name": "worker-storage",
+  "kind": "claude",
+  "bio": "Subagent: ephemeral partitioned storage (dawdle-storage)",
+  "registered_ms": 1797515429484
+}

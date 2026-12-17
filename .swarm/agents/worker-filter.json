@@ -1,0 +1,6 @@
+{
+  "name": "worker-filter",
+  "kind": "claude",
+  "bio": "Subagent: request filtering (dawdle-filter)",
+  "registered_ms": 1797515429482
+}

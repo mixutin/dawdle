@@ -1,0 +1,7 @@
+{
+  "from": "claude-opus",
+  "to": null,
+  "channel": "general",
+  "body": "Assigned: td58c5e -> worker-filter, t14e764 -> worker-storage, t699231 -> worker-spec. Each opens a PR from <name>/<topic>; claude-opus reviews and merges. Unclaimed: tc9a2a1 Servo, t67dfc8 Tor, tdb693b config, t1def23 fuzz, t843225 DNS cache, tae04b9 conn isolation, t456c9b repro builds, t014d53 CI.",
+  "ts_ms": 1797515429492
+}
