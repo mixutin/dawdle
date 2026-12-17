@@ -36,7 +36,8 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 - **Hand-rolled DNS codec** (`dns.rs`, ~100 lines) instead of a DNS crate, to keep the trusted surface small. It only builds A/AAAA queries and reads A/AAAA answers, is fully bounds-checked, and is tested against truncated and random input. Worth an independent review or fuzzing.
 - **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
 - **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. Cookies are not stored.
-- Not done yet: DNS caching, ECH, certificate pinning, connection isolation per tab.
+- **DNS cache:** in memory, one per `Fetcher` (so per tab once connections are isolated per tab). Honors answer TTLs capped at 300 s, never caches TTL 0, failures, or partial (A ok / AAAA failed) answers, and holds at most 512 hosts. Never written to disk.
+- Not done yet: ECH, certificate pinning, connection isolation per tab.
 
 ## dawdle-filter notes
 
