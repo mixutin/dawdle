@@ -28,6 +28,7 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 - JavaScript engine: none by default; if enabled, which one and how sandboxed.
 - Where fingerprint resistance can be enforced (shell vs engine patches).
 - Fingerprint resistance specification: [FINGERPRINTING.md](FINGERPRINTING.md).
+- Normalized fingerprint values live in `dawdle_core::fingerprint::FingerprintProfile`; the engine adapter should consume it.
 
 ## dawdle-net notes
 

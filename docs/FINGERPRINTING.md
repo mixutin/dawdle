@@ -342,3 +342,15 @@ Breaks: text-to-speech web features. Provided by: **Engine** (or by not implemen
 - **Bundled font set and licensing**: choose fonts covering Latin, emoji, and fallback scripts; define size budget; plan system font discovery removal.
 - **Letterboxing design**: bucket list, margin rendering, zoom interaction, in `dawdle-shell`.
 - **Fingerprint consistency test harness**: automated page that checks HTTP UA vs `navigator`, media queries, timers, and font lists against the profile.
+
+## 10. Implementation status
+
+`dawdle_core::fingerprint::FingerprintProfile` (board task tf3a273) is the data model from section 7, item 4. `FingerprintProfile::from_policy(&PrivacyPolicy)` (or `from_policy_seeded(&policy, seed)` for `Randomize`) returns one serializable struct with every normalized value in this document: network headers, `navigator.*`, locale/time zone, letterbox/DPR/color depth, timers, fonts, the media-query table, rendering (canvas, audio, WebGL, WebGPU), and the gated surfaces.
+
+- Each field is a `ProfileValue<T>`: `Uniform(T)` (fixed constant), `Native` (`Fingerprint::Off`, engine passes the real value), `Absent` (surface must not exist), or `Randomized(T)` (derived from `seed`, only where section 5 allows it: canvas/audio readback noise and per-origin device IDs).
+- The `webrtc`, `webgl`, `webgpu`, `webassembly`, and `device_apis` switches yield `Absent` when false in every mode. WebGPU is `Absent` unless mode is `Off`, since no uniform adapter is designed.
+- Constants (`USER_AGENT`, `ACCEPT_LANGUAGE`, ...) are `pub const` in the module so `dawdle-net` can import them later; `dawdle-net` is not changed yet.
+- Values marked `[verify]` in code are unmeasured proposals. The Accept values for non-navigation requests, WebGL strings, storage quota, and 12-hour clock are proposals not given in this document.
+- A golden JSON snapshot (`crates/dawdle-core/tests/golden/default_profile.json`) fails on any change; regenerate with `DAWDLE_UPDATE_GOLDEN=1 cargo test -p dawdle-core`.
+
+The engine adapter should consume this struct as its only source of fingerprint values.

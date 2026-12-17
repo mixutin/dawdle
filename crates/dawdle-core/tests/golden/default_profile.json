@@ -1,0 +1,281 @@
+{
+  "mode": "uniform",
+  "seed": null,
+  "network": {
+    "user_agent": {
+      "source": "uniform",
+      "value": "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
+    },
+    "accept_language": {
+      "source": "uniform",
+      "value": "en-US,en;q=0.5"
+    },
+    "accept_encoding": {
+      "source": "uniform",
+      "value": "gzip, deflate, br"
+    },
+    "accept": {
+      "source": "uniform",
+      "value": {
+        "navigation": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "image": "image/avif,image/webp,*/*",
+        "script": "*/*",
+        "style": "text/css,*/*;q=0.1",
+        "fetch": "*/*"
+      }
+    },
+    "upgrade_insecure_requests": {
+      "source": "uniform",
+      "value": true
+    },
+    "dnt": {
+      "source": "absent"
+    },
+    "sec_gpc": {
+      "source": "absent"
+    },
+    "sec_ch_ua": {
+      "source": "absent"
+    }
+  },
+  "navigator": {
+    "language": {
+      "source": "uniform",
+      "value": "en-US"
+    },
+    "languages": {
+      "source": "uniform",
+      "value": [
+        "en-US",
+        "en"
+      ]
+    },
+    "platform": {
+      "source": "uniform",
+      "value": "Win32"
+    },
+    "oscpu": {
+      "source": "uniform",
+      "value": "Windows NT 10.0"
+    },
+    "hardware_concurrency": {
+      "source": "uniform",
+      "value": 4
+    },
+    "device_memory": {
+      "source": "absent"
+    },
+    "user_agent_data": {
+      "source": "absent"
+    },
+    "plugins": {
+      "source": "uniform",
+      "value": []
+    },
+    "mime_types": {
+      "source": "uniform",
+      "value": []
+    },
+    "java_enabled": {
+      "source": "uniform",
+      "value": false
+    },
+    "webdriver": {
+      "source": "uniform",
+      "value": false
+    },
+    "on_line": {
+      "source": "uniform",
+      "value": true
+    },
+    "max_touch_points": {
+      "source": "uniform",
+      "value": 0
+    },
+    "pdf_viewer_enabled": {
+      "source": "uniform",
+      "value": false
+    },
+    "battery": {
+      "source": "absent"
+    },
+    "connection": {
+      "source": "absent"
+    },
+    "keyboard": {
+      "source": "absent"
+    },
+    "storage_estimate": {
+      "source": "uniform",
+      "value": {
+        "quota_bytes": 1073741824,
+        "usage_bytes": 0
+      }
+    }
+  },
+  "locale": {
+    "time_zone": {
+      "source": "uniform",
+      "value": "UTC"
+    },
+    "intl_locale": {
+      "source": "uniform",
+      "value": "en-US"
+    },
+    "hour12": {
+      "source": "uniform",
+      "value": true
+    }
+  },
+  "screen": {
+    "letterbox": {
+      "source": "uniform",
+      "value": {
+        "step_width_px": 200,
+        "step_height_px": 100
+      }
+    },
+    "screen_size": {
+      "source": "uniform",
+      "value": "letterboxed_window"
+    },
+    "screen_position": {
+      "source": "uniform",
+      "value": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "device_pixel_ratio": {
+      "source": "uniform",
+      "value": 1.0
+    },
+    "color_depth": {
+      "source": "uniform",
+      "value": 24
+    },
+    "pixel_depth": {
+      "source": "uniform",
+      "value": 24
+    }
+  },
+  "timers": {
+    "resolution_ms": {
+      "source": "uniform",
+      "value": 100
+    },
+    "frame_rate_hz": {
+      "source": "uniform",
+      "value": 60
+    },
+    "shared_array_buffer": {
+      "source": "absent"
+    },
+    "performance_memory": {
+      "source": "absent"
+    }
+  },
+  "fonts": {
+    "policy": {
+      "source": "uniform",
+      "value": {
+        "bundled_only": true,
+        "system_font_discovery": false,
+        "generic_families": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "system-ui",
+          "cursive",
+          "fantasy"
+        ],
+        "candidate_bundled_fonts": [
+          "Noto Sans",
+          "Noto Serif",
+          "Noto Sans Mono",
+          "Noto Color Emoji"
+        ]
+      }
+    },
+    "query_local_fonts": {
+      "source": "absent"
+    }
+  },
+  "media_queries": {
+    "source": "uniform",
+    "value": {
+      "color_scheme": "light",
+      "reduced_motion": "no_preference",
+      "contrast": "no_preference",
+      "forced_colors": "none",
+      "inverted_colors": "none",
+      "reduced_transparency": "no_preference",
+      "reduced_data": "no_preference",
+      "resolution_dppx": 1.0,
+      "dpi": 96,
+      "viewport_from_letterbox": true,
+      "color_bits": 8,
+      "color_gamut": "srgb",
+      "dynamic_range": "standard",
+      "hover": "hover",
+      "any_hover": "hover",
+      "pointer": "fine",
+      "any_pointer": "fine",
+      "display_mode": "browser",
+      "scripting": "none",
+      "update": "fast",
+      "system_colors": "fixed_light_theme",
+      "system_fonts": "bundled",
+      "form_controls": "engine_rendered"
+    }
+  },
+  "rendering": {
+    "canvas_readback": {
+      "source": "uniform",
+      "value": "blank_unless_user_allows"
+    },
+    "audio": {
+      "source": "uniform",
+      "value": {
+        "sample_rate_hz": 44100,
+        "deterministic_software_path": true,
+        "readback": "exact"
+      }
+    },
+    "webgl": {
+      "source": "absent"
+    },
+    "webgpu": {
+      "source": "absent"
+    }
+  },
+  "surfaces": {
+    "webrtc": {
+      "source": "absent"
+    },
+    "webassembly": {
+      "source": "absent"
+    },
+    "device_apis": {
+      "source": "absent"
+    },
+    "media_devices": {
+      "source": "absent"
+    },
+    "speech_voices": {
+      "source": "uniform",
+      "value": []
+    },
+    "speech_recognition": {
+      "source": "absent"
+    },
+    "clipboard": {
+      "source": "uniform",
+      "value": "write_on_user_gesture_only"
+    },
+    "permissions_query": {
+      "source": "uniform",
+      "value": "denied_for_gated_else_prompt"
+    }
+  }
+}
