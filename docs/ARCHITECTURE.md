@@ -37,3 +37,10 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 - **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
 - **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. Cookies are not stored.
 - Not done yet: DNS caching, ECH, certificate pinning, connection isolation per tab.
+
+## dawdle-filter notes
+
+- **Third-party default-deny.** `Filter::check(request, source, type)` blocks requests whose registrable site (public suffix list, compiled in) differs from the source page, unless an explicit `AllowList` entry (source site, request site) exists. Top-level `Document` requests and source-less requests are not treated as third-party. `from_policy` turns this off only if `third_party_cookies` is true (no new core field).
+- **Filter lists** (Adblock Plus syntax) are supplied as text by the caller and matched with `adblock` (Brave's adblock-rust). No fetching, no bundled lists. The allow list does not override list rules.
+- **Fail closed.** Unparsable request or source URLs and non-http(s)/ws(s) schemes are blocked. Malformed list rules are skipped.
+- **adblock features:** default features are off except `embedded-domain-resolver`. `full-regex-handling` is off, so complex regex rules may be unsupported; cosmetic filtering is not used.
