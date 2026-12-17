@@ -7,6 +7,9 @@
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
+pub mod fingerprint;
+pub use fingerprint::FingerprintProfile;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JavaScript {
