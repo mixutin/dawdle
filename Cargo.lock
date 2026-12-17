@@ -256,6 +256,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawdle-storage"
+version = "0.0.1"
+dependencies = [
+ "dawdle-core",
+ "url",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

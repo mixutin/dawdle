@@ -37,3 +37,11 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 - **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
 - **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. Cookies are not stored.
 - Not done yet: DNS caching, ECH, certificate pinning, connection isolation per tab.
+
+## dawdle-storage notes
+
+- **Partitions:** cookies live in memory only, keyed by (tab id, top-level site) under `EphemeralPerTab` or by top-level site under `EphemeralPerSession`. `Persistent` returns `Unsupported`. Closing/dropping a `Session` destroys its partitions; `StorageManager::burn_all()` destroys everything and closes all sessions. Destroy wipes strings best-effort; outstanding handles go inert.
+- **Third parties:** a request whose site differs from the partition's top-level site is dropped (set and send) unless `third_party_cookies` is on, and then only `SameSite=None; Secure` cookies are stored or sent.
+- **Hand-rolled Set-Cookie parser** (no `cookie`/`cookie_store` crates) to keep dependencies to `url`. Caps: 4096 bytes name+value, 1024 per attribute, 500 cookies per partition (oldest evicted), 400-day max lifetime.
+- **Gap:** no public-suffix list. "Site" is the last two labels, so `*.co.uk` counts as one site and `Domain=co.uk` is accepted; only bare single-label domains are rejected. SameSite assumes a request is same-site iff its site equals the top-level site (initiator is not tracked).
+- Not integrated into `dawdle-net` yet; use `PartitionJar::cookies_for_request` / `store_set_cookie_headers`.
