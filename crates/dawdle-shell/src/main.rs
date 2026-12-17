@@ -1,5 +1,8 @@
 use dawdle_core::PrivacyPolicy;
+use dawdle_filter::{AllowList, Filter};
 use dawdle_net::Fetcher;
+
+const FETCH_USAGE: &str = "usage: dawdle --fetch <https-url> [--filter-list <file>]...";
 
 /// Fetched content is untrusted: drop control characters so a page cannot inject terminal escapes.
 fn sanitize(s: &str) -> String {
@@ -8,8 +11,9 @@ fn sanitize(s: &str) -> String {
         .collect()
 }
 
-fn fetch(policy: &PrivacyPolicy, url: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let fetcher = Fetcher::new(policy)?;
+fn fetch(policy: &PrivacyPolicy, url: &str, rules: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let filter = Filter::from_policy(policy, rules, AllowList::new());
+    let fetcher = Fetcher::with_filter(policy, filter)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -41,10 +45,30 @@ fn main() {
         }
         Some("--fetch") => {
             let Some(url) = args.get(1) else {
-                eprintln!("usage: dawdle --fetch <https-url>");
+                eprintln!("{FETCH_USAGE}");
                 std::process::exit(2);
             };
-            if let Err(e) = fetch(&policy, url) {
+            let mut rules = String::new();
+            let mut rest = args[2..].iter();
+            while let Some(flag) = rest.next() {
+                match (flag.as_str(), rest.next()) {
+                    ("--filter-list", Some(path)) => match std::fs::read_to_string(path) {
+                        Ok(text) => {
+                            rules.push_str(&text);
+                            rules.push('\n');
+                        }
+                        Err(e) => {
+                            eprintln!("error: filter list {}: {e}", sanitize(path));
+                            std::process::exit(1);
+                        }
+                    },
+                    _ => {
+                        eprintln!("{FETCH_USAGE}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            if let Err(e) = fetch(&policy, url, &rules) {
                 eprintln!("error: {e}");
                 std::process::exit(1);
             }
@@ -56,6 +80,7 @@ fn main() {
             println!(
                 "  dawdle --fetch <https-url>  fetch a page under that policy (HTTPS-only, DoH)"
             );
+            println!("      --filter-list <file>    block requests matching an Adblock Plus list (repeatable)");
         }
     }
 }

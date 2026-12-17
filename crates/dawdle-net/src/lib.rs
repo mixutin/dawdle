@@ -7,6 +7,7 @@
 mod dns;
 
 use dawdle_core::{Dns, PrivacyPolicy, Proxy};
+use dawdle_filter::{AllowList, Decision, Filter, RequestType};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::Url;
 use std::net::{IpAddr, SocketAddr};
@@ -162,13 +163,22 @@ pub struct Fetched {
 
 pub struct Fetcher {
     client: reqwest::Client,
+    filter: Arc<Filter>,
     https_only: bool,
     max_body: usize,
 }
 
 impl Fetcher {
+    /// Uses the policy's third-party default-deny with no filter lists.
     pub fn new(policy: &PrivacyPolicy) -> Result<Self, Error> {
+        Self::with_filter(policy, Filter::from_policy(policy, "", AllowList::new()))
+    }
+
+    /// Every navigation and redirect hop is checked against `filter` before it is sent.
+    pub fn with_filter(policy: &PrivacyPolicy, filter: Filter) -> Result<Self, Error> {
         policy.validate().map_err(Error::Policy)?;
+        let filter = Arc::new(filter);
+        let redirect_filter = filter.clone();
         let https_only = policy.https_only;
 
         let mut headers = reqwest::header::HeaderMap::new();
@@ -190,6 +200,10 @@ impl Fetcher {
                     attempt.error("redirect to a non-https URL blocked by policy")
                 } else if attempt.previous().len() >= MAX_REDIRECTS {
                     attempt.error("too many redirects")
+                } else if let Decision::Block { reason } =
+                    redirect_filter.check(attempt.url().as_str(), None, RequestType::Document)
+                {
+                    attempt.error(format!("redirect blocked by filter: {reason}"))
                 } else {
                     attempt.follow()
                 }
@@ -223,6 +237,7 @@ impl Fetcher {
 
         Ok(Self {
             client: builder.build()?,
+            filter,
             https_only,
             max_body: DEFAULT_MAX_BODY,
         })
@@ -239,6 +254,9 @@ impl Fetcher {
             "https" => {}
             "http" if !self.https_only => {}
             other => return Err(Error::Policy(format!("scheme '{other}' is not allowed"))),
+        }
+        if let Decision::Block { reason } = self.filter.check(url, None, RequestType::Document) {
+            return Err(Error::Policy(format!("blocked by filter: {reason}")));
         }
 
         let mut resp = self.client.get(parsed).send().await?;
@@ -289,6 +307,44 @@ mod tests {
         ] {
             assert!(matches!(f.fetch(u).await, Err(Error::Policy(_))), "{u}");
         }
+    }
+
+    #[tokio::test]
+    async fn filter_list_blocks_navigation_before_any_network() {
+        let p = PrivacyPolicy::default();
+        let rules = "||ads.example^$document";
+        let f = Fetcher::with_filter(&p, Filter::from_policy(&p, rules, AllowList::new())).unwrap();
+        let err = f.fetch("https://ads.example/x").await.unwrap_err();
+        assert!(
+            matches!(&err, Error::Policy(m) if m.contains("filter")),
+            "{err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn filter_blocks_redirect_hop() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.read(&mut [0u8; 4096]);
+            let _ = s.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://ads.example/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        });
+        let p = PrivacyPolicy {
+            https_only: false,
+            ..Default::default()
+        };
+        let filter = Filter::from_policy(&p, "||ads.example^$document", AllowList::new());
+        let f = Fetcher::with_filter(&p, filter).unwrap();
+        let err = f
+            .fetch(&format!("http://127.0.0.1:{port}/"))
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:?}").contains("redirect blocked by filter"),
+            "{err:?}"
+        );
     }
 
     #[test]
