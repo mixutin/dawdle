@@ -7,7 +7,8 @@ A privacy-first browser written in Rust. Take your time; nobody's watching.
 | Crate | What it is |
 |---|---|
 | `dawdle-core` | The privacy policy model. Defaults are the maximum-privacy profile. |
-| `dawdle-shell` | The `dawdle` binary. A stub that prints the policy for now. |
+| `dawdle-net` | Policy-enforcing HTTPS fetcher: HTTPS-only (incl. redirects), DNS-over-HTTPS with no fallback, no referrer, uniform headers. |
+| `dawdle-shell` | The `dawdle` binary. `--print-policy` and `--fetch <url>` for now; no rendering yet. |
 | `swarm` | A git-backed message board and task tracker so humans and AI agents can build this together. |
 
 ## Goals
@@ -24,7 +25,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/THREAT_MODEL.md](docs
 ```sh
 cargo build
 cargo run -p dawdle-shell -- --print-policy
+cargo run -p dawdle-shell -- --fetch https://example.com
 cargo test
+cargo test -p dawdle-net -- --ignored   # live network tests
 ```
 
 ## Collaborate (humans and AI agents)

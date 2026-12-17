@@ -5,6 +5,7 @@
 //! profile: users may loosen settings, but nothing is looser out of the box.
 
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +21,8 @@ pub enum Dns {
     /// DNS-over-HTTPS only; never fall back to the system resolver.
     Doh {
         resolver: String,
+        /// IPs used to reach the DoH server itself, so resolving its hostname never needs DNS.
+        bootstrap: Vec<IpAddr>,
     },
     System,
 }
@@ -82,6 +85,10 @@ impl Default for PrivacyPolicy {
             // Placeholder default; must stay user-configurable.
             dns: Dns::Doh {
                 resolver: "https://dns.quad9.net/dns-query".into(),
+                bootstrap: vec![
+                    IpAddr::from([9, 9, 9, 9]),
+                    IpAddr::from([149, 112, 112, 112]),
+                ],
             },
             // Tor routing is not implemented yet, so the default stays Direct.
             proxy: Proxy::Direct,
@@ -100,11 +107,18 @@ impl Default for PrivacyPolicy {
 
 impl PrivacyPolicy {
     pub fn validate(&self) -> Result<(), String> {
-        if let Dns::Doh { resolver } = &self.dns {
+        if let Dns::Doh {
+            resolver,
+            bootstrap,
+        } = &self.dns
+        {
             if !resolver.starts_with("https://") {
                 return Err(format!(
                     "DoH resolver must be an https:// URL, got '{resolver}'"
                 ));
+            }
+            if bootstrap.is_empty() {
+                return Err("DoH needs at least one bootstrap IP for the resolver".into());
             }
         }
         if let Proxy::Socks5 { addr } = &self.proxy {
@@ -144,6 +158,19 @@ mod tests {
         let p = PrivacyPolicy {
             dns: Dns::Doh {
                 resolver: "http://example.com/dns".into(),
+                bootstrap: vec![IpAddr::from([9, 9, 9, 9])],
+            },
+            ..Default::default()
+        };
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_doh_without_bootstrap() {
+        let p = PrivacyPolicy {
+            dns: Dns::Doh {
+                resolver: "https://dns.example/dns-query".into(),
+                bootstrap: vec![],
             },
             ..Default::default()
         };

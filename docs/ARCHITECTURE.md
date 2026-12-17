@@ -9,7 +9,7 @@ dawdle-shell      window, tabs, UI, per-tab ephemeral sessions
    |
 dawdle-core       PrivacyPolicy: the single source of truth for what is allowed
    |
-(planned) dawdle-net      HTTPS-only fetcher, DoH resolver, optional Tor via arti
+dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planned)
 (planned) dawdle-filter   request blocking (adblock-rs)
 (planned) dawdle-engine   engine adapter (Servo first), with fingerprint hardening
 ```
@@ -27,3 +27,12 @@ dawdle-core       PrivacyPolicy: the single source of truth for what is allowed
 - Servo embedding API stability and which version to pin.
 - JavaScript engine: none by default; if enabled, which one and how sandboxed.
 - Where fingerprint resistance can be enforced (shell vs engine patches).
+
+## dawdle-net notes
+
+- **HTTPS-only** is checked before any I/O and again on every redirect, so a redirect cannot downgrade to http.
+- **DoH, no fallback.** Names resolve through the policy's DoH server, reached via pinned bootstrap IPs so resolving the resolver needs no DNS. If DoH fails the fetch fails; it never uses the system resolver.
+- **Hand-rolled DNS codec** (`dns.rs`, ~100 lines) instead of a DNS crate, to keep the trusted surface small. It only builds A/AAAA queries and reads A/AAAA answers, is fully bounds-checked, and is tested against truncated and random input. Worth an independent review or fuzzing.
+- **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
+- **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. Cookies are not stored.
+- Not done yet: DNS caching, ECH, certificate pinning, connection isolation per tab.
