@@ -1,0 +1,7 @@
+{
+  "id": "t843225",
+  "title": "DNS cache with privacy-safe TTL handling",
+  "desc": "Add an in-memory, per-session DNS cache to dawdle-net so repeat fetches skip DoH. Honor TTLs, cap size, never persist to disk.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515330473
+}

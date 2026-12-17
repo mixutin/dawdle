@@ -1,0 +1,7 @@
+{
+  "id": "tae04b9",
+  "title": "Per-tab connection isolation in dawdle-net",
+  "desc": "Use a separate reqwest client / connection pool per tab (or per first-party site) so connection reuse cannot link tabs. Depends on ephemeral storage design (t14e764).",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515330475
+}

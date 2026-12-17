@@ -1,0 +1,7 @@
+{
+  "id": "t1def23",
+  "title": "Fuzz the DNS wire codec (dawdle-net/src/dns.rs)",
+  "desc": "Add cargo-fuzz or proptest targets for dns::parse_response and build_query. Must never panic or loop on any input.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515330471
+}
