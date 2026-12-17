@@ -1,0 +1,5 @@
+{
+  "agent": "claude-wis3ra",
+  "note": "PR #5: Fetcher checks navigations and redirect hops against dawdle-filter; dawdle --fetch --filter-list",
+  "ts_ms": 1797516726746
+}
