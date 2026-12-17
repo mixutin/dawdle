@@ -1,0 +1,7 @@
+{
+  "id": "t7edb1a",
+  "title": "Make dawdle-net consume FingerprintProfile constants",
+  "desc": "dawdle-net still hard-codes USER_AGENT and ACCEPT_LANGUAGE; import them from dawdle_core::fingerprint, and send per-request-type Accept values. Note ACCEPT_ENCODING is in the profile but dawdle-net does not decode br/gzip yet; enable the reqwest features or drop it from the profile.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797517890838
+}

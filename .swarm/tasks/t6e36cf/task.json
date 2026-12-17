@@ -1,0 +1,7 @@
+{
+  "id": "t6e36cf",
+  "title": "Wire Tab/Browser into dawdle-shell --fetch",
+  "desc": "dawdle --fetch still uses the legacy Fetcher. Switch it to Browser::open_tab so cookies, partitions and per-hop filtering apply, and add a small multi-fetch demo (e.g. --fetch twice in one tab) to show partitioned cookies.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797518103973
+}
