@@ -68,6 +68,8 @@ pub struct PrivacyPolicy {
     pub proxy: Proxy,
     pub storage: Storage,
     pub third_party_cookies: bool,
+    /// Allow subresource requests to other registrable sites (default: blocked).
+    pub third_party_requests: bool,
     pub fingerprint: Fingerprint,
     pub referrer: Referrer,
     pub webrtc: bool,
@@ -94,6 +96,7 @@ impl Default for PrivacyPolicy {
             proxy: Proxy::Direct,
             storage: Storage::EphemeralPerTab,
             third_party_cookies: false,
+            third_party_requests: false,
             fingerprint: Fingerprint::Uniform,
             referrer: Referrer::None,
             webrtc: false,
@@ -140,7 +143,7 @@ mod tests {
         assert_eq!(p.javascript, JavaScript::Off);
         assert!(p.https_only);
         assert!(!p.webrtc && !p.webgl && !p.webgpu && !p.webassembly && !p.device_apis);
-        assert!(!p.third_party_cookies);
+        assert!(!p.third_party_cookies && !p.third_party_requests);
         assert_eq!(p.storage, Storage::EphemeralPerTab);
         assert_eq!(p.referrer, Referrer::None);
         assert!(p.validate().is_ok());

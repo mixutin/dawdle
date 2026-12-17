@@ -54,6 +54,8 @@ pub enum BlockReason {
     UnsupportedScheme,
     /// Different registrable site than the source page.
     ThirdParty,
+    /// Non-navigation request with no source page (fail closed).
+    MissingSource,
     /// Matched a rule from a supplied filter list.
     FilterList,
 }
@@ -64,6 +66,7 @@ impl fmt::Display for BlockReason {
             Self::InvalidUrl => "invalid url",
             Self::UnsupportedScheme => "unsupported scheme",
             Self::ThirdParty => "third-party request",
+            Self::MissingSource => "missing source page",
             Self::FilterList => "matched filter list rule",
         })
     }
@@ -131,10 +134,10 @@ impl Filter {
         }
     }
 
-    /// Like [`Filter::new`]; third-party blocking follows `policy.third_party_cookies`.
+    /// Like [`Filter::new`]; third-party blocking follows `policy.third_party_requests`.
     pub fn from_policy(policy: &PrivacyPolicy, rules: &str, allow: AllowList) -> Self {
         let mut f = Self::new(rules);
-        f.block_third_party = !policy.third_party_cookies;
+        f.block_third_party = !policy.third_party_requests;
         f.allow = allow;
         f
     }
@@ -145,7 +148,7 @@ impl Filter {
         self
     }
 
-    /// Decide whether a request may be sent; `source` is the page URL, if any.
+    /// Decide whether a request may be sent; `source` is the page URL (required unless `kind` is `Document`).
     pub fn check(&self, request: &str, source: Option<&str>, kind: RequestType) -> Decision {
         let block = |reason| Decision::Block { reason };
         let Some(req_url) = parse_supported(request) else {
@@ -162,7 +165,11 @@ impl Filter {
             return block(BlockReason::InvalidUrl);
         };
 
-        // Top-level navigations and source-less requests are not third-party.
+        // Only top-level navigations may omit the source; anything else without one is blocked.
+        if source_url.is_none() && kind != RequestType::Document {
+            return block(BlockReason::MissingSource);
+        }
+        // Top-level navigations are not third-party.
         if let (Some(src), false) = (&source_url, kind == RequestType::Document) {
             let Some(src_site) = url_site(src) else {
                 return block(BlockReason::InvalidUrl);
@@ -252,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn navigation_and_sourceless_are_not_third_party() {
+    fn navigation_is_not_third_party_and_sourceless_subresources_fail_closed() {
         let f = Filter::new("");
         assert_eq!(
             f.check("https://other.net/", Some(PAGE), Document),
@@ -262,6 +269,8 @@ mod tests {
             f.check("https://other.net/", None, Document),
             Decision::Allow
         );
+        let d = f.check("https://example.com/a.js", None, Script);
+        assert_eq!(reason(d), BlockReason::MissingSource);
     }
 
     #[test]
@@ -302,7 +311,7 @@ mod tests {
     #[test]
     fn policy_can_loosen_third_party() {
         let policy = PrivacyPolicy {
-            third_party_cookies: true,
+            third_party_requests: true,
             ..Default::default()
         };
         let f = Filter::from_policy(&policy, "", AllowList::new());
@@ -312,6 +321,18 @@ mod tests {
         );
         let strict = Filter::from_policy(&PrivacyPolicy::default(), "", AllowList::new());
         assert!(strict
+            .check("https://other.net/a.png", Some(PAGE), Image)
+            .is_blocked());
+    }
+
+    #[test]
+    fn allowing_third_party_cookies_does_not_loosen_request_blocking() {
+        let policy = PrivacyPolicy {
+            third_party_cookies: true,
+            ..Default::default()
+        };
+        let f = Filter::from_policy(&policy, "", AllowList::new());
+        assert!(f
             .check("https://other.net/a.png", Some(PAGE), Image)
             .is_blocked());
     }
