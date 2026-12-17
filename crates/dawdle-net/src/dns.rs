@@ -74,8 +74,8 @@ fn skip_name(buf: &[u8], mut pos: usize) -> Result<usize, DnsError> {
     }
 }
 
-/// Extract the addresses of `qtype` (A or AAAA) from a response.
-pub fn parse_response(buf: &[u8], qtype: u16) -> Result<Vec<IpAddr>, DnsError> {
+/// Extract the addresses of `qtype` (A or AAAA) from a response, plus their smallest TTL in seconds.
+pub fn parse_response(buf: &[u8], qtype: u16) -> Result<(Vec<IpAddr>, u32), DnsError> {
     if buf.len() < 12 {
         return Err(DnsError::Truncated);
     }
@@ -98,9 +98,11 @@ pub fn parse_response(buf: &[u8], qtype: u16) -> Result<Vec<IpAddr>, DnsError> {
     }
 
     let mut addrs = Vec::new();
+    let mut ttl = u32::MAX;
     for _ in 0..an {
         pos = skip_name(buf, pos)?;
         let rtype = u16_at(buf, pos)?;
+        let rttl = u32::from(u16_at(buf, pos + 4)?) << 16 | u32::from(u16_at(buf, pos + 6)?);
         let rdlen = u16_at(buf, pos + 8)? as usize;
         let start = pos + 10;
         let rdata = buf.get(start..start + rdlen).ok_or(DnsError::Truncated)?;
@@ -109,17 +111,20 @@ pub fn parse_response(buf: &[u8], qtype: u16) -> Result<Vec<IpAddr>, DnsError> {
                 addrs.push(IpAddr::V4(Ipv4Addr::new(
                     rdata[0], rdata[1], rdata[2], rdata[3],
                 )));
+                ttl = ttl.min(rttl);
             }
             (true, TYPE_AAAA, 16) => {
                 let mut o = [0u8; 16];
                 o.copy_from_slice(rdata);
                 addrs.push(IpAddr::V6(Ipv6Addr::from(o)));
+                ttl = ttl.min(rttl);
             }
             _ => {}
         }
         pos = start + rdlen;
     }
-    Ok(addrs)
+    let ttl = if addrs.is_empty() { 0 } else { ttl };
+    Ok((addrs, ttl))
 }
 
 #[cfg(test)]
@@ -176,7 +181,7 @@ mod tests {
         let a = response(0, &[(TYPE_A, &[93, 184, 216, 34])]);
         assert_eq!(
             parse_response(&a, TYPE_A).unwrap(),
-            vec![IpAddr::from([93, 184, 216, 34])]
+            (vec![IpAddr::from([93, 184, 216, 34])], 60)
         );
         let aaaa = response(
             0,
@@ -185,7 +190,7 @@ mod tests {
                 &[0x26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             )],
         );
-        assert_eq!(parse_response(&aaaa, TYPE_AAAA).unwrap().len(), 1);
+        assert_eq!(parse_response(&aaaa, TYPE_AAAA).unwrap().0.len(), 1);
     }
 
     #[test]
@@ -193,9 +198,9 @@ mod tests {
         let r = response(0, &[(5, &[0xC0, 0x0C]), (TYPE_A, &[1, 2, 3, 4])]);
         assert_eq!(
             parse_response(&r, TYPE_A).unwrap(),
-            vec![IpAddr::from([1, 2, 3, 4])]
+            (vec![IpAddr::from([1, 2, 3, 4])], 60)
         );
-        assert!(parse_response(&r, TYPE_AAAA).unwrap().is_empty());
+        assert_eq!(parse_response(&r, TYPE_AAAA).unwrap(), (vec![], 0));
     }
 
     #[test]
