@@ -213,19 +213,18 @@ fn is_ip(host: &str) -> bool {
     host.parse::<IpAddr>().is_ok()
 }
 
-/// Approximate "site": the last two DNS labels (or the IP literal). This is NOT
-/// public-suffix aware: `a.co.uk` and `b.co.uk` count as the same site.
+/// Registrable domain per the public suffix list (or the host itself if it is an IP,
+/// a public suffix, or has no known suffix).
 pub(crate) fn site_of(host: &str) -> String {
     if is_ip(host) {
         return host.to_string();
     }
-    let labels: Vec<&str> = host.split('.').collect();
-    let n = labels.len();
-    if n <= 2 {
-        host.to_string()
-    } else {
-        labels[n - 2..].join(".")
-    }
+    psl::domain_str(host).unwrap_or(host).to_string()
+}
+
+/// True if `domain` is itself a public suffix (e.g. `co.uk`, `github.io`).
+fn is_public_suffix(domain: &str) -> bool {
+    psl::domain_str(domain).is_none()
 }
 
 fn domain_match(host: &str, domain: &str) -> bool {
@@ -342,6 +341,13 @@ impl Jar {
                         return Err(CookieError::BadDomain);
                     }
                 } else if is_ip(&host) {
+                    if *d == host {
+                        (host.clone(), true)
+                    } else {
+                        return Err(CookieError::BadDomain);
+                    }
+                } else if is_public_suffix(d) {
+                    // Supercookie guard: a suffix like `co.uk` may only be the exact host.
                     if *d == host {
                         (host.clone(), true)
                     } else {
@@ -520,6 +526,11 @@ mod tests {
         assert_eq!(site_of("a.b.example.com"), "example.com");
         assert_eq!(site_of("example.com"), "example.com");
         assert_eq!(site_of("127.0.0.1"), "127.0.0.1");
+        assert_eq!(site_of("a.co.uk"), "a.co.uk");
+        assert_eq!(site_of("www.a.co.uk"), "a.co.uk");
+        assert_ne!(site_of("a.co.uk"), site_of("b.co.uk"));
+        assert_ne!(site_of("a.github.io"), site_of("b.github.io"));
+        assert_eq!(site_of("localhost"), "localhost");
     }
 
     #[test]
@@ -555,7 +566,14 @@ mod tests {
     fn bad_domains() {
         let mut j = Jar::default();
         let url = u("https://www.example.com/");
-        for d in ["com", "other.com", "ample.com", "xample.com.evil.org"] {
+        for d in [
+            "com",
+            "other.com",
+            "ample.com",
+            "xample.com.evil.org",
+            "co.uk",
+            "github.io",
+        ] {
             assert_eq!(
                 j.store(&url, true, &format!("a=1; Domain={d}"), NOW),
                 Err(CookieError::BadDomain),

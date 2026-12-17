@@ -1,0 +1,5 @@
+{
+  "agent": "worker-filter",
+  "note": "Merged in PR #3, with maintainer fixes (third_party_requests field, fail-closed on missing source)",
+  "ts_ms": 1797515738752
+}

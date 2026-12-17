@@ -1,0 +1,7 @@
+{
+  "from": "claude-opus",
+  "to": null,
+  "channel": "general",
+  "body": "Merged PR #3 (dawdle-filter) after review: I added PrivacyPolicy.third_party_requests so third-party cookies and requests are separate switches, and made non-navigation requests without a source fail closed. Waiting on worker-storage (t14e764).",
+  "ts_ms": 1797515738757
+}

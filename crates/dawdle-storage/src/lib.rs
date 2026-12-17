@@ -7,9 +7,8 @@
 //! * `Storage::EphemeralPerSession`: (top-level site); all tabs share it.
 //! * `Storage::Persistent`: returns [`Error::Unsupported`] (no disk writes yet).
 //!
-//! Known gaps: there is no public-suffix list, so "site" is approximated as the
-//! last two DNS labels (`a.co.uk` and `b.co.uk` look same-site, and `Domain=co.uk`
-//! is accepted). Bare single-label Domain attributes (`Domain=com`) are rejected.
+//! "Site" is the registrable domain from the public suffix list, so `a.co.uk` and
+//! `b.co.uk` are different sites and `Domain=co.uk` is rejected.
 //! Memory zeroing on destroy is best effort (the allocator may have copied data).
 
 mod cookie;

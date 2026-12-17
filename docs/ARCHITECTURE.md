@@ -38,10 +38,17 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 - **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. Cookies are not stored.
 - Not done yet: DNS caching, ECH, certificate pinning, connection isolation per tab.
 
+## dawdle-filter notes
+
+- **Third-party default-deny.** `Filter::check(request, source, type)` blocks requests whose registrable site (public suffix list, compiled in) differs from the source page, unless an explicit `AllowList` entry (source site, request site) exists. Top-level `Document` requests are not treated as third-party; any other request without a source page is blocked (fail closed). `from_policy` turns third-party blocking off only if `third_party_requests` is true; `third_party_cookies` does not affect it.
+- **Filter lists** (Adblock Plus syntax) are supplied as text by the caller and matched with `adblock` (Brave's adblock-rust). No fetching, no bundled lists. The allow list does not override list rules.
+- **Fail closed.** Unparsable request or source URLs and non-http(s)/ws(s) schemes are blocked. Malformed list rules are skipped.
+- **adblock features:** default features are off except `embedded-domain-resolver`. `full-regex-handling` is off, so complex regex rules may be unsupported; cosmetic filtering is not used.
+
 ## dawdle-storage notes
 
 - **Partitions:** cookies live in memory only, keyed by (tab id, top-level site) under `EphemeralPerTab` or by top-level site under `EphemeralPerSession`. `Persistent` returns `Unsupported`. Closing/dropping a `Session` destroys its partitions; `StorageManager::burn_all()` destroys everything and closes all sessions. Destroy wipes strings best-effort; outstanding handles go inert.
 - **Third parties:** a request whose site differs from the partition's top-level site is dropped (set and send) unless `third_party_cookies` is on, and then only `SameSite=None; Secure` cookies are stored or sent.
 - **Hand-rolled Set-Cookie parser** (no `cookie`/`cookie_store` crates) to keep dependencies to `url`. Caps: 4096 bytes name+value, 1024 per attribute, 500 cookies per partition (oldest evicted), 400-day max lifetime.
-- **Gap:** no public-suffix list. "Site" is the last two labels, so `*.co.uk` counts as one site and `Domain=co.uk` is accepted; only bare single-label domains are rejected. SameSite assumes a request is same-site iff its site equals the top-level site (initiator is not tracked).
+- **Sites** use the public suffix list (`psl` crate, compiled in): `a.co.uk` and `b.co.uk` are different sites, and a `Domain` attribute that is itself a public suffix is rejected. **Gap:** SameSite assumes a request is same-site iff its site equals the top-level site (initiator is not tracked).
 - Not integrated into `dawdle-net` yet; use `PartitionJar::cookies_for_request` / `store_set_cookie_headers`.

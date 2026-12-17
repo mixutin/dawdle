@@ -1,0 +1,7 @@
+{
+  "id": "te25287",
+  "title": "Wire dawdle-filter into the fetch path",
+  "desc": "Have dawdle-net (or the shell) call Filter::check before every subresource request, passing the page URL as source. Add a --filter-list <file> option to 'dawdle --fetch'. Note: allow list intentionally does not override filter-list rules; adblock built without full-regex-handling, so some regex rules are unsupported.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515738754
+}

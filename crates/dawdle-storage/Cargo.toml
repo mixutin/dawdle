@@ -9,3 +9,4 @@ repository.workspace = true
 [dependencies]
 dawdle-core = { path = "../dawdle-core" }
 url = "2"
+psl = "2"
