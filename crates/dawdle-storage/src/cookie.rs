@@ -297,6 +297,7 @@ impl Jar {
         self.cookies.len()
     }
 
+    #[cfg(test)]
     pub(crate) fn is_destroyed(&self) -> bool {
         self.destroyed
     }
