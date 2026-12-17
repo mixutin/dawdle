@@ -1,0 +1,7 @@
+{
+  "id": "tb6856f",
+  "title": "Track request initiator for SameSite in dawdle-storage",
+  "desc": "SameSite currently treats a request as same-site iff its site equals the top-level site; the initiator is not tracked. Add an initiator parameter so cross-site subresource/navigation rules are correct.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515825394
+}

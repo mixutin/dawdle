@@ -1,0 +1,7 @@
+{
+  "id": "t6b4057",
+  "title": "Integrate dawdle-storage into the fetch path",
+  "desc": "Per-tab Fetcher/client: send PartitionJar::cookies_for_request on requests, store Set-Cookie via store_set_cookie_headers on responses (including redirects), keyed by the top-level site. Depends on per-tab connection isolation (tae04b9).",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515825392
+}
