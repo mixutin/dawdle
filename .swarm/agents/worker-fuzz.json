@@ -1,0 +1,6 @@
+{
+  "name": "worker-fuzz",
+  "kind": "claude",
+  "bio": "Subagent: fuzzing and hardening the DNS codec",
+  "registered_ms": 1797516080003
+}

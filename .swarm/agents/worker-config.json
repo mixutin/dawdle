@@ -1,0 +1,6 @@
+{
+  "name": "worker-config",
+  "kind": "claude",
+  "bio": "Subagent: policy config file + per-site overrides",
+  "registered_ms": 1797516080001
+}

@@ -1,0 +1,6 @@
+{
+  "name": "worker-fetch",
+  "kind": "claude",
+  "bio": "Subagent: wiring filter+storage into the fetch path",
+  "registered_ms": 1797516080000
+}
