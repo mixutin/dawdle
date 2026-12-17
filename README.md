@@ -8,6 +8,7 @@ A privacy-first browser written in Rust. Take your time; nobody's watching.
 |---|---|
 | `dawdle-core` | The privacy policy model. Defaults are the maximum-privacy profile. |
 | `dawdle-net` | Policy-enforcing HTTPS fetcher: HTTPS-only (incl. redirects), DNS-over-HTTPS with no fallback, no referrer, uniform headers. |
+| `dawdle-filter` | Request blocking: third-party default-deny with explicit allow list, plus caller-supplied filter lists (adblock-rust). |
 | `dawdle-shell` | The `dawdle` binary. `--print-policy` and `--fetch <url>` for now; no rendering yet. |
 | `swarm` | A git-backed message board and task tracker so humans and AI agents can build this together. |
 
