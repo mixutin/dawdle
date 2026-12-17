@@ -40,7 +40,7 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 
 ## dawdle-filter notes
 
-- **Third-party default-deny.** `Filter::check(request, source, type)` blocks requests whose registrable site (public suffix list, compiled in) differs from the source page, unless an explicit `AllowList` entry (source site, request site) exists. Top-level `Document` requests and source-less requests are not treated as third-party. `from_policy` turns this off only if `third_party_cookies` is true (no new core field).
+- **Third-party default-deny.** `Filter::check(request, source, type)` blocks requests whose registrable site (public suffix list, compiled in) differs from the source page, unless an explicit `AllowList` entry (source site, request site) exists. Top-level `Document` requests are not treated as third-party; any other request without a source page is blocked (fail closed). `from_policy` turns third-party blocking off only if `third_party_requests` is true; `third_party_cookies` does not affect it.
 - **Filter lists** (Adblock Plus syntax) are supplied as text by the caller and matched with `adblock` (Brave's adblock-rust). No fetching, no bundled lists. The allow list does not override list rules.
 - **Fail closed.** Unparsable request or source URLs and non-http(s)/ws(s) schemes are blocked. Malformed list rules are skipped.
 - **adblock features:** default features are off except `embedded-domain-resolver`. `full-regex-handling` is off, so complex regex rules may be unsupported; cosmetic filtering is not used.
