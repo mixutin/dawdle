@@ -1,0 +1,12 @@
+[package]
+name = "dawdle-net"
+description = "Policy-enforcing HTTPS fetcher with DNS-over-HTTPS for Dawdle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+dawdle-core = { path = "../dawdle-core" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "socks"] }
+tokio = { version = "1", features = ["rt", "macros", "time"] }

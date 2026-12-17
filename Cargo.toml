@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dawdle-core", "crates/dawdle-shell", "crates/swarm"]
+members = ["crates/dawdle-core", "crates/dawdle-net", "crates/dawdle-shell", "crates/swarm"]
 
 [workspace.package]
 version = "0.0.1"
