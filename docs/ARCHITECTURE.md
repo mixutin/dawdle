@@ -10,7 +10,7 @@ dawdle-shell      window, tabs, UI, per-tab ephemeral sessions
 dawdle-core       PrivacyPolicy: the single source of truth for what is allowed
    |
 dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planned)
-(planned) dawdle-filter   request blocking (adblock-rs)
+dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 (planned) dawdle-engine   engine adapter (Servo first), with fingerprint hardening
 ```
 
@@ -43,6 +43,7 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 - **Third-party default-deny.** `Filter::check(request, source, type)` blocks requests whose registrable site (public suffix list, compiled in) differs from the source page, unless an explicit `AllowList` entry (source site, request site) exists. Top-level `Document` requests are not treated as third-party; any other request without a source page is blocked (fail closed). `from_policy` turns third-party blocking off only if `third_party_requests` is true; `third_party_cookies` does not affect it.
 - **Filter lists** (Adblock Plus syntax) are supplied as text by the caller and matched with `adblock` (Brave's adblock-rust). No fetching, no bundled lists. The allow list does not override list rules.
 - **Fail closed.** Unparsable request or source URLs and non-http(s)/ws(s) schemes are blocked. Malformed list rules are skipped.
+- **Wired into dawdle-net:** `Fetcher` owns a `Filter` and checks every navigation and every redirect hop (as `Document`) before it is sent; `Fetcher::new` uses the policy's default-deny with no lists, `Fetcher::with_filter` takes lists. `dawdle --fetch <url> --filter-list <file>` loads lists from files. **Gap:** there are no subresource fetches yet. When the engine adds them, redirects must be checked with the original source and type, because the current client-wide redirect hook checks hops as navigations.
 - **adblock features:** default features are off except `embedded-domain-resolver`. `full-regex-handling` is off, so complex regex rules may be unsupported; cosmetic filtering is not used.
 
 ## dawdle-storage notes

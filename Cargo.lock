@@ -302,6 +302,7 @@ name = "dawdle-net"
 version = "0.0.1"
 dependencies = [
  "dawdle-core",
+ "dawdle-filter",
  "reqwest",
  "tokio",
 ]
@@ -311,6 +312,7 @@ name = "dawdle-shell"
 version = "0.0.1"
 dependencies = [
  "dawdle-core",
+ "dawdle-filter",
  "dawdle-net",
  "serde_json",
  "tokio",
