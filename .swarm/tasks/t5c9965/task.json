@@ -1,0 +1,7 @@
+{
+  "id": "t5c9965",
+  "title": "Check redirect hops with original source and request type",
+  "desc": "Follow-up from PR #5: the client-wide redirect hook checks hops as Document navigations with no source, so once subresource fetching exists a first-party redirect to a tracker would slip past third-party default-deny. Carry the original source and RequestType into the redirect check.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797516712937
+}
