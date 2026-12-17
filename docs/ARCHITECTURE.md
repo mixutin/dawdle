@@ -36,8 +36,10 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 - **DoH, no fallback.** Names resolve through the policy's DoH server, reached via pinned bootstrap IPs so resolving the resolver needs no DNS. If DoH fails the fetch fails; it never uses the system resolver.
 - **Hand-rolled DNS codec** (`dns.rs`, ~100 lines) instead of a DNS crate, to keep the trusted surface small. It only builds A/AAAA queries and reads A/AAAA answers, is fully bounds-checked, and is tested against truncated and random input. Worth an independent review or fuzzing.
 - **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
-- **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. Cookies are not stored.
-- Not done yet: DNS caching, ECH, certificate pinning, connection isolation per tab.
+- **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. `Fetcher` stores no cookies.
+- **Per-tab isolation:** `Browser::open_tab()` returns a `Tab` with its own `reqwest::Client` (own connection pool and TLS session cache), its own DoH resolver instance, and its own `dawdle-storage` `Session`. Only the policy and `Filter` (immutable, `Arc`) are shared. Dropping a `Tab` closes its connections and destroys its cookie jars.
+- **Cookies + redirects:** `Tab` disables auto-redirect and follows `Location` itself (max 10 hops), re-checking https-only and the filter on every hop, sending `Cookie` from and storing `Set-Cookie` into the storage partition on every hop. `Tab::fetch` is a top-level navigation (each hop partitions by its own site); `Tab::fetch_subresource(top, url, kind)` passes the page as source and the request type to the filter on every hop and uses the page's partition, so third-party rules apply.
+- Not done yet: DNS caching, ECH, certificate pinning. `Fetcher` (legacy, shared pool, no cookies) remains for the shell's `--fetch`.
 
 ## dawdle-filter notes
 
@@ -53,4 +55,4 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 - **Third parties:** a request whose site differs from the partition's top-level site is dropped (set and send) unless `third_party_cookies` is on, and then only `SameSite=None; Secure` cookies are stored or sent.
 - **Hand-rolled Set-Cookie parser** (no `cookie`/`cookie_store` crates) to keep dependencies to `url`. Caps: 4096 bytes name+value, 1024 per attribute, 500 cookies per partition (oldest evicted), 400-day max lifetime.
 - **Sites** use the public suffix list (`psl` crate, compiled in): `a.co.uk` and `b.co.uk` are different sites, and a `Domain` attribute that is itself a public suffix is rejected. **Gap:** SameSite assumes a request is same-site iff its site equals the top-level site (initiator is not tracked).
-- Not integrated into `dawdle-net` yet; use `PartitionJar::cookies_for_request` / `store_set_cookie_headers`.
+- Integrated into `dawdle-net` via `Tab` (see above), which uses `cookies_for_request` / `store_set_cookie_headers` and does not reimplement any cookie rule.

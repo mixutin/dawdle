@@ -304,6 +304,7 @@ version = "0.0.1"
 dependencies = [
  "dawdle-core",
  "dawdle-filter",
+ "dawdle-storage",
  "reqwest",
  "tokio",
 ]
