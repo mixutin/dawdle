@@ -9,5 +9,6 @@ repository.workspace = true
 [dependencies]
 dawdle-core = { path = "../dawdle-core" }
 dawdle-filter = { path = "../dawdle-filter" }
+dawdle-storage = { path = "../dawdle-storage" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "socks"] }
 tokio = { version = "1", features = ["rt", "macros", "time"] }

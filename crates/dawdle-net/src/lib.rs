@@ -5,6 +5,9 @@
 //! ambient proxy settings, and a uniform request fingerprint.
 
 mod dns;
+mod tab;
+
+pub use tab::{Browser, Tab};
 
 use dawdle_core::{Dns, PrivacyPolicy, Proxy};
 use dawdle_filter::{AllowList, Decision, Filter, RequestType};
@@ -153,6 +156,71 @@ impl Resolve for DohResolver {
     }
 }
 
+/// Builds a policy-conforming client. `redirect` defaults to no auto-redirect;
+/// `resolver` overrides the DoH resolver that would be built from the policy.
+fn build_client(
+    policy: &PrivacyPolicy,
+    redirect: Option<reqwest::redirect::Policy>,
+    resolver: Option<Arc<DohResolver>>,
+) -> Result<reqwest::Client, Error> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::ACCEPT_LANGUAGE,
+        reqwest::header::HeaderValue::from_static(ACCEPT_LANGUAGE),
+    );
+    let mut builder = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .default_headers(headers)
+        .referer(false)
+        .https_only(policy.https_only)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .min_tls_version(reqwest::tls::Version::TLS_1_2)
+        .redirect(redirect.unwrap_or_else(reqwest::redirect::Policy::none));
+
+    // Direct: ignore HTTP(S)_PROXY and friends so nothing routes implicitly.
+    // SOCKS5: socks5h makes the proxy resolve names, so DNS never leaves via us.
+    let proxied = match &policy.proxy {
+        Proxy::Direct => {
+            builder = builder.no_proxy();
+            false
+        }
+        Proxy::Tor => return Err(Error::Unsupported("Tor routing (board task t67dfc8)")),
+        Proxy::Socks5 { addr } => {
+            let proxy = reqwest::Proxy::all(format!("socks5h://{addr}"))
+                .map_err(|e| Error::Config(format!("SOCKS5 proxy: {e}")))?;
+            builder = builder.no_proxy().proxy(proxy);
+            true
+        }
+    };
+
+    if !proxied {
+        if let Dns::Doh {
+            resolver: url,
+            bootstrap,
+        } = &policy.dns
+        {
+            let r = match resolver {
+                Some(r) => r,
+                None => Arc::new(DohResolver::new(url, bootstrap)?),
+            };
+            builder = builder.dns_resolver(r);
+        }
+    }
+    Ok(builder.build()?)
+}
+
+async fn read_body(resp: &mut reqwest::Response, max: usize) -> Result<Vec<u8>, Error> {
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if body.len() + chunk.len() > max {
+            return Err(Error::BodyTooLarge { limit: max });
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 #[derive(Debug)]
 pub struct Fetched {
     pub final_url: String,
@@ -180,63 +248,23 @@ impl Fetcher {
         let filter = Arc::new(filter);
         let redirect_filter = filter.clone();
         let https_only = policy.https_only;
-
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            reqwest::header::ACCEPT_LANGUAGE,
-            reqwest::header::HeaderValue::from_static(ACCEPT_LANGUAGE),
-        );
-
-        let mut builder = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .default_headers(headers)
-            .referer(false)
-            .https_only(https_only)
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .min_tls_version(reqwest::tls::Version::TLS_1_2)
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if https_only && attempt.url().scheme() != "https" {
-                    attempt.error("redirect to a non-https URL blocked by policy")
-                } else if attempt.previous().len() >= MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if let Decision::Block { reason } =
-                    redirect_filter.check(attempt.url().as_str(), None, RequestType::Document)
-                {
-                    attempt.error(format!("redirect blocked by filter: {reason}"))
-                } else {
-                    attempt.follow()
-                }
-            }));
-
-        // Direct: ignore HTTP(S)_PROXY and friends so nothing routes implicitly.
-        // SOCKS5: socks5h makes the proxy resolve names, so DNS never leaves via us.
-        let proxied = match &policy.proxy {
-            Proxy::Direct => {
-                builder = builder.no_proxy();
-                false
-            }
-            Proxy::Tor => return Err(Error::Unsupported("Tor routing (board task t67dfc8)")),
-            Proxy::Socks5 { addr } => {
-                let proxy = reqwest::Proxy::all(format!("socks5h://{addr}"))
-                    .map_err(|e| Error::Config(format!("SOCKS5 proxy: {e}")))?;
-                builder = builder.no_proxy().proxy(proxy);
-                true
-            }
-        };
-
-        if !proxied {
-            if let Dns::Doh {
-                resolver,
-                bootstrap,
-            } = &policy.dns
+        let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+            if https_only && attempt.url().scheme() != "https" {
+                attempt.error("redirect to a non-https URL blocked by policy")
+            } else if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if let Decision::Block { reason } =
+                redirect_filter.check(attempt.url().as_str(), None, RequestType::Document)
             {
-                builder = builder.dns_resolver(Arc::new(DohResolver::new(resolver, bootstrap)?));
+                attempt.error(format!("redirect blocked by filter: {reason}"))
+            } else {
+                attempt.follow()
             }
-        }
+        });
 
+        let client = build_client(policy, Some(redirect_policy), None)?;
         Ok(Self {
-            client: builder.build()?,
+            client,
             filter,
             https_only,
             max_body: DEFAULT_MAX_BODY,
@@ -268,15 +296,7 @@ impl Fetcher {
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
 
-        let mut body = Vec::new();
-        while let Some(chunk) = resp.chunk().await? {
-            if body.len() + chunk.len() > self.max_body {
-                return Err(Error::BodyTooLarge {
-                    limit: self.max_body,
-                });
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = read_body(&mut resp, self.max_body).await?;
         Ok(Fetched {
             final_url,
             status,
