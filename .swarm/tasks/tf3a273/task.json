@@ -1,0 +1,7 @@
+{
+  "id": "tf3a273",
+  "title": "FingerprintProfile struct in dawdle-core",
+  "desc": "One data structure holding every normalized value from docs/FINGERPRINTING.md, derived from PrivacyPolicy, for the engine adapter to consume.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515610847
+}

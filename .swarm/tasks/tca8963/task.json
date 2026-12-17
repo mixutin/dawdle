@@ -1,0 +1,7 @@
+{
+  "id": "tca8963",
+  "title": "Pin TLS and H2 fingerprint in dawdle-net",
+  "desc": "Fixed cipher/extension order independent of CPU features, ALPN, H2 SETTINGS, plus a JA3/JA4 regression test. Depends on the identity decision.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515610840
+}

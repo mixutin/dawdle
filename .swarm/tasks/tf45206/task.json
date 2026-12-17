@@ -1,0 +1,7 @@
+{
+  "id": "tf45206",
+  "title": "Servo hook audit for fingerprint surfaces",
+  "desc": "Inventory which surfaces in docs/FINGERPRINTING.md section 3 are already absent/configurable in Servo and what patches are needed. Pair with the Servo embed task (tc9a2a1).",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515610851
+}

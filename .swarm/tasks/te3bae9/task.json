@@ -1,0 +1,7 @@
+{
+  "id": "te3bae9",
+  "title": "Fingerprint consistency test harness",
+  "desc": "Automated page that checks HTTP UA vs navigator, media queries, timers and font lists against the profile.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515610864
+}

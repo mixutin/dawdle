@@ -1,0 +1,7 @@
+{
+  "id": "tb03ba8",
+  "title": "Header order and per-type Accept table",
+  "desc": "Verify and control header ordering in dawdle-net; fix Accept and Accept-Encoding values per request type.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515610844
+}

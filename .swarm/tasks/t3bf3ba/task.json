@@ -1,0 +1,7 @@
+{
+  "id": "t3bf3ba",
+  "title": "Decide network identity: own vs mimic Firefox",
+  "desc": "Spike comparing rustls ClientHello and h2 behavior with Firefox ESR; recommend one. See docs/FINGERPRINTING.md 2.2. dawdle-net's UA currently claims Firefox but the TLS/H2 stack is rustls/hyper.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797515610837
+}
