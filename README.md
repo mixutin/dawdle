@@ -20,6 +20,8 @@ A privacy-first browser written in Rust. Take your time; nobody's watching.
 - Memory-safe shell and network layer in Rust.
 - Verifiable: reproducible builds and signed releases (planned).
 
+Configuration: [docs/CONFIG.md](docs/CONFIG.md).
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), and [docs/FINGERPRINTING.md](docs/FINGERPRINTING.md).
 
 ## Build

@@ -4,6 +4,9 @@
 //! engine integration. `PrivacyPolicy::default()` is the maximum-privacy
 //! profile: users may loosen settings, but nothing is looser out of the box.
 
+pub mod config;
+pub use config::{Config, ConfigError, SiteOverride};
+
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
@@ -16,7 +19,7 @@ pub enum JavaScript {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "mode")]
+#[serde(rename_all = "snake_case", tag = "mode", deny_unknown_fields)]
 pub enum Dns {
     /// DNS-over-HTTPS only; never fall back to the system resolver.
     Doh {
@@ -53,7 +56,7 @@ pub enum Referrer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "mode")]
+#[serde(rename_all = "snake_case", tag = "mode", deny_unknown_fields)]
 pub enum Proxy {
     Direct,
     Tor,
