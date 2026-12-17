@@ -27,6 +27,7 @@ dawdle-net        HTTPS-only fetcher + DoH resolver (done); Tor via arti (planne
 - Servo embedding API stability and which version to pin.
 - JavaScript engine: none by default; if enabled, which one and how sandboxed.
 - Where fingerprint resistance can be enforced (shell vs engine patches).
+- Fingerprint resistance specification: [FINGERPRINTING.md](FINGERPRINTING.md).
 
 ## dawdle-net notes
 
