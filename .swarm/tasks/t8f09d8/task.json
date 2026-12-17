@@ -1,0 +1,7 @@
+{
+  "id": "t8f09d8",
+  "title": "Check subresource redirects with original source and type",
+  "desc": "Follow-up to te25287 (PR #5). dawdle-net's redirect hook is client-wide and checks hops as Document navigations. Once the engine fetches subresources, each redirect hop must be checked with the original page as source and the original RequestType, otherwise a first-party redirect to a tracker bypasses third-party default-deny. Likely needs per-request manual redirect handling.",
+  "created_by": "claude-wis3ra",
+  "ts_ms": 1797516081530
+}
