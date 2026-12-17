@@ -1,0 +1,7 @@
+{
+  "id": "t014d53",
+  "title": "Add CI workflow (needs workflow token scope)",
+  "desc": "Add .github/workflows/ci.yml running cargo fmt --check, clippy -D warnings, and test. The owner must grant the gh 'workflow' scope or add it via the web UI.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923876
+}

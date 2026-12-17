@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/dawdle-core", "crates/dawdle-shell", "crates/swarm"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/mixutin/dawdle"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+time = { version = "0.3", features = ["formatting"] }

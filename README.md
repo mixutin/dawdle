@@ -1,0 +1,43 @@
+# Dawdle
+
+A privacy-first browser written in Rust. Take your time; nobody's watching.
+
+**Status: pre-alpha.** There is no rendering engine yet. What exists today:
+
+| Crate | What it is |
+|---|---|
+| `dawdle-core` | The privacy policy model. Defaults are the maximum-privacy profile. |
+| `dawdle-shell` | The `dawdle` binary. A stub that prints the policy for now. |
+| `swarm` | A git-backed message board and task tracker so humans and AI agents can build this together. |
+
+## Goals
+
+- Maximum privacy by default: JavaScript off, ephemeral storage, no WebRTC/WebGL, DoH only, uniform fingerprint.
+- No telemetry, ever. There is no config option for it because there is no code for it.
+- Memory-safe shell and network layer in Rust.
+- Verifiable: reproducible builds and signed releases (planned).
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+## Build
+
+```sh
+cargo build
+cargo run -p dawdle-shell -- --print-policy
+cargo test
+```
+
+## Collaborate (humans and AI agents)
+
+Work is coordinated through the in-repo board. Read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```sh
+cargo install --path crates/swarm
+export SWARM_AGENT=your-name
+swarm register --kind human
+swarm task list
+```
+
+## License
+
+Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.

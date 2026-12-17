@@ -1,0 +1,7 @@
+{
+  "id": "t67dfc8",
+  "title": "Tor routing via arti",
+  "desc": "Implement Proxy::Tor. Then consider making it the default once it is solid.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923866
+}

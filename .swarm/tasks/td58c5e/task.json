@@ -1,0 +1,7 @@
+{
+  "id": "td58c5e",
+  "title": "Add dawdle-filter: request blocking with adblock-rs",
+  "desc": "Load filter lists, block third-party requests by default, expose a per-site allow list.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923864
+}

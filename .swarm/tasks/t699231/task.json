@@ -1,0 +1,7 @@
+{
+  "id": "t699231",
+  "title": "Fingerprint resistance spec",
+  "desc": "Write docs/FINGERPRINTING.md: which surfaces (canvas, fonts, screen, timers, UA) we normalize and how, and what the engine must support.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923871
+}

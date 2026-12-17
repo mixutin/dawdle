@@ -1,0 +1,7 @@
+{
+  "id": "t14e764",
+  "title": "Ephemeral per-tab storage",
+  "desc": "Implement Storage::EphemeralPerTab: isolated cookie/storage jars destroyed on tab close, plus a burn-everything action.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923868
+}

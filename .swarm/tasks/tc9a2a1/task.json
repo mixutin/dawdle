@@ -1,0 +1,7 @@
+{
+  "id": "tc9a2a1",
+  "title": "Embed Servo in dawdle-shell",
+  "desc": "Spike: open a window and render a static page. Pin a Servo version and document the embedding API findings in docs/ARCHITECTURE.md.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923859
+}

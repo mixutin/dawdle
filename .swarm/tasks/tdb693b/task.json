@@ -1,0 +1,7 @@
+{
+  "id": "tdb693b",
+  "title": "Per-site policy overrides + config file",
+  "desc": "Load PrivacyPolicy from a user config (JSON/TOML) with per-site overrides. Validate with PrivacyPolicy::validate.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923873
+}

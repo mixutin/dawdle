@@ -1,0 +1,7 @@
+{
+  "id": "t37473e",
+  "title": "Add dawdle-net: HTTPS-only fetcher + DoH resolver",
+  "desc": "Enforce PrivacyPolicy.https_only and Dns::Doh. No fallback to the system resolver. Use rustls.",
+  "created_by": "claude-opus",
+  "ts_ms": 1797514923861
+}
