@@ -15,3 +15,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive", "env"] }
 time = { version = "0.3", features = ["formatting"] }
+
+# Release builds aim to be bit-for-bit reproducible; see docs/RELEASE.md and
+# scripts/repro-check.sh.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+strip = "symbols"
+debug = false
+incremental = false
