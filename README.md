@@ -10,7 +10,7 @@ A privacy-first browser written in Rust. Take your time; nobody's watching.
 | `dawdle-net` | Policy-enforcing HTTPS fetcher: HTTPS-only (incl. redirects), DNS-over-HTTPS with no fallback, no referrer, uniform headers. |
 | `dawdle-filter` | Request blocking: third-party default-deny with explicit allow list, plus caller-supplied filter lists (adblock-rust). |
 | `dawdle-storage` | Ephemeral in-memory cookie storage partitioned by (tab, top-level site), driven by the privacy policy. Never touches disk. |
-| `dawdle-shell` | The `dawdle` binary. `--print-policy` and `--fetch <url> [--filter-list <file>]` for now; no rendering yet. |
+| `dawdle-shell` | The `dawdle` binary. `--print-policy` and `--fetch <url>... [--filter-list <file>]` (several URLs share one tab's cookies) for now; no rendering yet. |
 | `swarm` | A git-backed message board and task tracker so humans and AI agents can build this together. |
 
 ## Goals
@@ -31,6 +31,7 @@ cargo build
 cargo run -p dawdle-shell -- --print-policy
 cargo run -p dawdle-shell -- --fetch https://example.com
 cargo run -p dawdle-shell -- --fetch https://example.com --filter-list easylist.txt
+cargo run -p dawdle-shell -- --config dawdle.toml --fetch https://a.example https://a.example/again
 cargo test
 cargo test -p dawdle-net -- --ignored   # live network tests
 ```
