@@ -123,6 +123,14 @@ Notation for "Provided by": **Shell** = achievable in `dawdle-shell`/`dawdle-cor
 | `window.visualViewport`, `matchMedia` width/height queries | Consistent with letterboxed size. | | |
 | Zoom | Zoom level changes `innerWidth` and DPR; either disable zoom-to-DPR coupling or accept that zoom is observable. | | |
 
+**Letterboxing design (implemented in `dawdle_core::letterbox`, board task tb2f7f3).** `letterbox::layout(window, zoom)` returns the CSS viewport the page sees and where to draw it inside the window:
+
+- The CSS viewport is rounded down to 200 x 100 CSS px steps and clamped to 400 x 300 ... 2000 x 1200. Larger windows get wider margins instead of new buckets. Smaller windows still report 400 x 300 and are drawn scaled down.
+- Zoom is snapped to a fixed list (50 ... 200 %) and applied *before* rounding, so `innerWidth` is always a bucket and `devicePixelRatio` stays 1. Zoom is visible only as which bucket the page lands in.
+- Margins are centered horizontally and placed at the bottom, so content does not move down when the window is resized.
+- New windows open at 1400 x 900 content px (`DEFAULT_WINDOW`), an exact bucket, so untouched windows share one value.
+- The shell must report `screen.*` = CSS viewport and `screenX/Y` = 0 (engine hooks, see 3.1 table). Margin color is the fixed light theme background.
+
 Breaks: pixel-perfect rendering on HiDPI (everything renders at DPR 1 and is upscaled, blurry text/images); users with large monitors see margins. Users on small windows get fewer size buckets, and a bucket count that is unique is a leak; document the bucket list.
 Provided by: **Both.** Shell sizes the window to buckets and draws margins; the engine must report the letterboxed size for screen and viewport and force DPR 1 for layout and media queries.
 
