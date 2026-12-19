@@ -39,7 +39,8 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 - **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. `Fetcher` stores no cookies.
 - **Per-tab isolation:** `Browser::open_tab()` returns a `Tab` with its own `reqwest::Client` (own connection pool and TLS session cache), its own DoH resolver instance, and its own `dawdle-storage` `Session`. Only the policy and `Filter` (immutable, `Arc`) are shared. Dropping a `Tab` closes its connections and destroys its cookie jars.
 - **Cookies + redirects:** `Tab` disables auto-redirect and follows `Location` itself (max 10 hops), re-checking https-only and the filter on every hop, sending `Cookie` from and storing `Set-Cookie` into the storage partition on every hop. `Tab::fetch` is a top-level navigation (each hop partitions by its own site); `Tab::fetch_subresource(top, url, kind)` passes the page as source and the request type to the filter on every hop and uses the page's partition, so third-party rules apply.
-- Not done yet: DNS caching, ECH, certificate pinning. `Fetcher` (legacy, shared pool, no cookies) remains for the shell's `--fetch`.
+- **DNS cache:** in memory, one per resolver instance, so one per `Fetcher` and one per `Tab` (never shared across tabs). Honors answer TTLs capped at 300 s, never caches TTL 0, failures, or partial (A ok / AAAA failed) answers, and holds at most 512 hosts. Never written to disk.
+- Not done yet: ECH, certificate pinning. `Fetcher` (legacy, shared pool, no cookies) remains for the shell's `--fetch`.
 
 ## dawdle-filter notes
 
