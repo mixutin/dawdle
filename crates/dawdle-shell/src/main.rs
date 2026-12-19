@@ -6,6 +6,7 @@ const USAGE: &str = "\
 usage: dawdle [--config <file>] [--site <host>] <command>
 commands:
   --print-policy                 show the effective privacy policy
+  --print-profile                show the fingerprint profile derived from it (JSON)
   --fetch <url>... [--filter-list <file>]...
                                  fetch pages in one tab (HTTPS-only, DoH, partitioned cookies)";
 
@@ -20,6 +21,7 @@ fn sanitize(s: &str) -> String {
 enum Command {
     Help,
     PrintPolicy,
+    PrintProfile,
     Fetch {
         urls: Vec<String>,
         filter_lists: Vec<String>,
@@ -52,7 +54,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--config" => config = Some(value("--config")?),
             "--site" => site = Some(value("--site")?),
             "--filter-list" => filter_lists.push(value("--filter-list")?),
-            c @ ("--print-policy" | "--fetch" | "-h" | "--help") => {
+            c @ ("--print-policy" | "--print-profile" | "--fetch" | "-h" | "--help") => {
                 if command.is_some() {
                     return Err("only one command may be given".into());
                 }
@@ -71,6 +73,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     }
     let command = match command {
         Some("--print-policy") => Command::PrintPolicy,
+        Some("--print-profile") => Command::PrintProfile,
         Some("--fetch") if urls.is_empty() => return Err("--fetch needs at least one URL".into()),
         Some("--fetch") => Command::Fetch { urls, filter_lists },
         _ => Command::Help,
@@ -145,6 +148,11 @@ fn main() {
             "{}",
             serde_json::to_string_pretty(&policy).expect("policy serializes")
         ),
+        Command::PrintProfile => println!(
+            "{}",
+            serde_json::to_string_pretty(&dawdle_core::FingerprintProfile::from_policy(&policy))
+                .expect("profile serializes")
+        ),
         Command::Fetch { urls, filter_lists } => {
             let mut rules = String::new();
             for path in &filter_lists {
@@ -216,6 +224,8 @@ mod tests {
             parse("--print-policy").unwrap().command,
             Command::PrintPolicy
         );
+        let p = parse("--print-profile --config c.toml").unwrap();
+        assert_eq!(p.command, Command::PrintProfile);
     }
 
     #[test]

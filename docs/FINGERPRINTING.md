@@ -367,3 +367,7 @@ Breaks: text-to-speech web features. Provided by: **Engine** (or by not implemen
 - A golden JSON snapshot (`crates/dawdle-core/tests/golden/default_profile.json`) fails on any change; regenerate with `DAWDLE_UPDATE_GOLDEN=1 cargo test -p dawdle-core`.
 
 The engine adapter should consume this struct as its only source of fingerprint values.
+
+**Consistency harness (te3bae9):** `tests/fingerprint/harness.html` compares what a page observes against `dawdle --print-profile`. Its CSS part (media queries, letterbox-stepped viewport) works with JavaScript off. Its script part checks navigator, Intl/time zone, screen and DPR, timer resolution, absent APIs, and system-font visibility (by measuring text with common non-bundled fonts). HTTP headers and the TLS/H2 fingerprint are checked by `dawdle-net`'s tests. It makes no network requests. Engine-dependent rows can only pass once an engine with the hooks exists; until then, running it in other browsers shows what each surface leaks.
+
+Bundled fonts: see [FONTS.md](FONTS.md).
