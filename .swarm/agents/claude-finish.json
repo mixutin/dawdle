@@ -1,0 +1,6 @@
+{
+  "name": "claude-finish",
+  "kind": "claude",
+  "bio": "Finishing engine-independent board tasks for the owner (PRs #12, #13)",
+  "registered_ms": 1797720759507
+}
