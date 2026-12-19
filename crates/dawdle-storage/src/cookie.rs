@@ -47,6 +47,39 @@ pub enum SameSite {
     None,
 }
 
+/// How same-site a request is, per RFC 6265bis section 5.2. Decides which
+/// `SameSite` cookies are sent and which may be set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SameSiteContext {
+    /// Request, initiator and every earlier redirect hop share the top-level site.
+    SameSite,
+    /// Cross-site top-level GET navigation (link from another site, or a
+    /// redirect chain through another site): `Lax` and `None` cookies only.
+    LaxNavigation,
+    /// Any other cross-site request: `SameSite=None` cookies only.
+    CrossSite,
+}
+
+impl From<bool> for SameSiteContext {
+    fn from(same_site: bool) -> Self {
+        if same_site {
+            Self::SameSite
+        } else {
+            Self::CrossSite
+        }
+    }
+}
+
+impl SameSiteContext {
+    fn sends(self, attr: SameSite) -> bool {
+        match self {
+            Self::SameSite => true,
+            Self::LaxNavigation => attr != SameSite::Strict,
+            Self::CrossSite => attr == SameSite::None,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Parsed {
     name: String,
@@ -313,10 +346,11 @@ impl Jar {
     pub(crate) fn store(
         &mut self,
         url: &Url,
-        same_site: bool,
+        ctx: impl Into<SameSiteContext>,
         header: &str,
         now: i64,
     ) -> Result<(), CookieError> {
+        let ctx = ctx.into();
         if self.destroyed {
             return Err(CookieError::Destroyed);
         }
@@ -370,7 +404,9 @@ impl Jar {
         if same_site_attr == SameSite::None && !p.secure {
             return Err(CookieError::InsecureOrigin);
         }
-        if !same_site && same_site_attr != SameSite::None {
+        // Cross-site subresources may only set `SameSite=None`; a cross-site
+        // top-level navigation may set any (RFC 6265bis 5.6, step 15).
+        if ctx == SameSiteContext::CrossSite && same_site_attr != SameSite::None {
             return Err(CookieError::SameSite);
         }
         if p.name.starts_with("__Secure-") && !(p.secure && https) {
@@ -461,10 +497,11 @@ impl Jar {
     pub(crate) fn header_for(
         &mut self,
         url: &Url,
-        same_site: bool,
+        ctx: impl Into<SameSiteContext>,
         script: bool,
         now: i64,
     ) -> Option<String> {
+        let ctx = ctx.into();
         if self.destroyed {
             return None;
         }
@@ -482,7 +519,7 @@ impl Jar {
                 }) && path_match(url.path(), &c.path)
                     && (https || !c.secure)
                     && !(script && c.http_only)
-                    && (same_site || c.same_site == SameSite::None)
+                    && ctx.sends(c.same_site)
             })
             .collect();
         if hits.is_empty() {

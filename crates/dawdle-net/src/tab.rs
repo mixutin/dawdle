@@ -11,7 +11,7 @@ use super::headers::RequestHeaders;
 use super::{build_client, read_body, Error, Fetched, DEFAULT_MAX_BODY, MAX_REDIRECTS};
 use dawdle_core::PrivacyPolicy;
 use dawdle_filter::{AllowList, Decision, Filter, RequestType};
-use dawdle_storage::{PartitionJar, Session, StorageManager};
+use dawdle_storage::{PartitionJar, SameSiteContext, Session, StorageManager};
 use reqwest::header::{CONTENT_TYPE, LOCATION, SET_COOKIE};
 use reqwest::Url;
 use std::sync::Arc;
@@ -84,11 +84,21 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// Top-level navigation. Every hop is itself a top-level page, so cookies
-    /// are partitioned by that hop's own site.
+    /// Top-level navigation from the browser UI (typed URL, bookmark). Every
+    /// hop is itself a top-level page, so cookies are partitioned by that hop's
+    /// own site.
     pub async fn fetch(&self, url: &str) -> Result<Fetched, Error> {
         let start = Url::parse(url).map_err(|e| Error::Config(format!("URL: {e}")))?;
-        self.run(start, None).await
+        self.run(start, None, None).await
+    }
+
+    /// Top-level navigation started by the page `initiator` (a link or form).
+    /// If the initiator, or any redirect hop, is on another site than the
+    /// destination, `SameSite=Strict` cookies are withheld (RFC 6265bis).
+    pub async fn fetch_from(&self, initiator: &str, url: &str) -> Result<Fetched, Error> {
+        let init = Url::parse(initiator).map_err(|e| Error::Config(format!("URL: {e}")))?;
+        let start = Url::parse(url).map_err(|e| Error::Config(format!("URL: {e}")))?;
+        self.run(start, None, Some(init)).await
     }
 
     /// Subresource request made by the page `top_level`. The filter sees the
@@ -102,7 +112,7 @@ impl Tab {
     ) -> Result<Fetched, Error> {
         let top = Url::parse(top_level).map_err(|e| Error::Config(format!("URL: {e}")))?;
         let start = Url::parse(url).map_err(|e| Error::Config(format!("URL: {e}")))?;
-        self.run(start, Some((top, kind))).await
+        self.run(start, Some((top.clone(), kind)), Some(top)).await
     }
 
     /// The cookie partition for a top-level page (for tests and diagnostics).
@@ -120,8 +130,16 @@ impl Tab {
     /// Destroy this tab's connections and cookies now.
     pub fn close(self) {}
 
-    async fn run(&self, start: Url, ctx: Option<(Url, RequestType)>) -> Result<Fetched, Error> {
+    /// `initiator` is the document that started the request; it and every
+    /// earlier redirect hop decide the request's same-site context.
+    async fn run(
+        &self,
+        start: Url,
+        ctx: Option<(Url, RequestType)>,
+        initiator: Option<Url>,
+    ) -> Result<Fetched, Error> {
         let mut url = start;
+        let mut chain: Vec<Url> = initiator.into_iter().collect();
         for hop in 0..=MAX_REDIRECTS {
             let what = if hop == 0 { "" } else { "redirect " };
             match url.scheme() {
@@ -147,7 +165,11 @@ impl Tab {
                 .partition(top)
                 .map_err(|e| Error::Policy(format!("storage: {e}")))?;
 
-            let cookie = jar.cookies_for_request(&url);
+            let chain_refs: Vec<&Url> = chain.iter().collect();
+            let same_site = jar
+                .context_for(&url, &chain_refs, ctx.is_none())
+                .unwrap_or(SameSiteContext::CrossSite);
+            let cookie = jar.cookies_for_request_in(&url, same_site);
             let headers = self.headers.build(kind, cookie.as_deref());
             let mut resp = self.client.get(url.clone()).headers(headers).send().await?;
 
@@ -157,7 +179,7 @@ impl Tab {
                 .iter()
                 .filter_map(|v| v.to_str().ok())
                 .collect();
-            jar.store_set_cookie_headers(&url, set);
+            jar.store_set_cookie_headers_in(&url, same_site, set);
 
             let status = resp.status();
             if status.is_redirection() {
@@ -165,9 +187,10 @@ impl Tab {
                     let loc = loc
                         .to_str()
                         .map_err(|_| Error::Policy("redirect Location is not valid text".into()))?;
-                    url = url
+                    let next = url
                         .join(loc)
                         .map_err(|e| Error::Policy(format!("bad redirect Location: {e}")))?;
+                    chain.push(std::mem::replace(&mut url, next));
                     continue;
                 }
             }
@@ -551,5 +574,61 @@ mod tests {
             "{err:?}"
         );
         assert!(tracker.conns().is_empty(), "tracker was contacted");
+    }
+
+    /// Strict cookies need a same-site initiator; Lax ones survive a link
+    /// from another site (tb6856f).
+    #[tokio::test]
+    async fn samesite_strict_needs_same_site_initiator() {
+        let s = serve("127.0.0.1", |req| {
+            if req.starts_with("GET /set") {
+                ok(
+                    "Set-Cookie: s=1; SameSite=Strict\r\nSet-Cookie: l=1; SameSite=Lax\r\n",
+                    "set",
+                )
+            } else {
+                let c = |n| if has_cookie(req, n) { n } else { "-" };
+                ok("", &format!("{} {}", c("s=1"), c("l=1")))
+            }
+        });
+        let t = Browser::new(&policy()).unwrap().open_tab().unwrap();
+        let base = format!("http://127.0.0.1:{}", s.port);
+        t.fetch(&format!("{base}/set")).await.unwrap();
+        let body = |r: Fetched| String::from_utf8(r.body).unwrap();
+        let typed = t.fetch(&format!("{base}/x")).await.unwrap();
+        assert_eq!(body(typed), "s=1 l=1");
+        let same = t
+            .fetch_from(&format!("{base}/a"), &format!("{base}/x"))
+            .await;
+        assert_eq!(body(same.unwrap()), "s=1 l=1");
+        let cross = t
+            .fetch_from("http://127.0.0.2/", &format!("{base}/x"))
+            .await;
+        assert_eq!(body(cross.unwrap()), "- l=1");
+    }
+
+    /// A redirect through another site downgrades the context for later hops.
+    #[tokio::test]
+    async fn cross_site_redirect_hop_withholds_strict_cookies() {
+        let s = serve("127.0.0.1", |req| {
+            if req.starts_with("GET /set") {
+                ok("Set-Cookie: s=1; SameSite=Strict\r\n", "set")
+            } else if has_cookie(req, "s=1") {
+                ok("", "strict")
+            } else {
+                ok("", "none")
+            }
+        });
+        let back = format!("http://127.0.0.1:{}/x", s.port);
+        let bounce = serve("127.0.0.2", move |_| redirect(&back, ""));
+        let t = Browser::new(&policy()).unwrap().open_tab().unwrap();
+        t.fetch(&format!("http://127.0.0.1:{}/set", s.port))
+            .await
+            .unwrap();
+        let r = t
+            .fetch(&format!("http://127.0.0.2:{}/", bounce.port))
+            .await
+            .unwrap();
+        assert_eq!(r.body, b"none");
     }
 }
