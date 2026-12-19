@@ -7,6 +7,7 @@
 mod dns;
 mod headers;
 mod tab;
+mod tls;
 
 pub use tab::{Browser, Tab};
 
@@ -132,7 +133,7 @@ impl DohResolver {
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
-            .min_tls_version(reqwest::tls::Version::TLS_1_2);
+            .tls_backend_preconfigured(tls::client_config()?);
         if host.parse::<IpAddr>().is_err() {
             let addrs: Vec<SocketAddr> = bootstrap
                 .iter()
@@ -223,12 +224,12 @@ fn build_client(
 ) -> Result<reqwest::Client, Error> {
     // No client-wide UA or default headers: every request carries the full,
     // ordered set from `headers::RequestHeaders`, so the order is ours.
-    let mut builder = reqwest::Client::builder()
+    let mut builder = tls::h2_settings(reqwest::Client::builder())
         .referer(false)
         .https_only(policy.https_only)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
-        .min_tls_version(reqwest::tls::Version::TLS_1_2)
+        .tls_backend_preconfigured(tls::client_config()?)
         .redirect(redirect.unwrap_or_else(reqwest::redirect::Policy::none));
 
     // Direct: ignore HTTP(S)_PROXY and friends so nothing routes implicitly.

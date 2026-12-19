@@ -38,14 +38,14 @@ Proposed (not yet implemented) refinement: per-surface overrides in `PrivacyPoli
 | Cookies | Ephemeral, partitioned per tab and top-level site (`dawdle-storage`). |
 | Proxy env vars | Ignored (`no_proxy`). |
 | Redirects | Re-checked for HTTPS on each hop, max 10. |
-| TLS | reqwest 0.13 with the `rustls` feature, `min_tls_version` TLS 1.2. ClientHello is whatever rustls emits. |
-| HTTP/2 | reqwest `http2` feature (hyper/h2 defaults). |
+| TLS | rustls 0.23 (aws-lc-rs) with pinned versions (1.3, 1.2), cipher suite order, group order and ALPN (`h2, http/1.1`); 0-RTT off; per-tab ticket store (`dawdle-net/src/tls.rs`). JA4 and JA3N are pinned by a test and recorded in [TLS_FINGERPRINT.md](TLS_FINGERPRINT.md). rustls shuffles extension order per connection and cannot be told not to. |
+| HTTP/2 | Pinned flow control: 128 KiB stream window, 12 MiB connection window, 16 KiB frames, adaptive window off. SETTINGS frame pinned by a test. |
 | DNS | DoH only, no system fallback. |
 | Accept | Per request type from the profile's `AcceptTable`: navigation/subdocument, image, script, style; font, media, xhr, websocket and other use `fetch`. `Upgrade-Insecure-Requests: 1` on navigations and subdocuments only. |
 | Accept-Encoding | `gzip, deflate, br`, and the client decodes all three. Body limits apply after decoding. |
 | Header order | HTTP/1.1 order is pinned by a test: user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, host. That is Firefox's order except that hyper puts `host` last and names are lowercase. |
 | Per-tab isolation | Own client, connection pool, TLS session cache, DoH resolver and DNS cache per tab. |
-| Not done | Sec-Fetch-* (wait on t3bf3ba), `Host` first and Title-Case names on H1, H2 pseudo-header order (set by the h2 crate), TLS ClientHello shaping, H2 settings shaping, ECH. |
+| Not done | Sec-Fetch-* (wait on t3bf3ba), `Host` first and Title-Case names on H1, H2 pseudo-header order and HEADER_TABLE_SIZE (set by hyper/h2), fixed TLS extension order (rustls shuffles), ECH. |
 
 ### 2.2 The core problem: UA claims Firefox, the stack is not Firefox
 

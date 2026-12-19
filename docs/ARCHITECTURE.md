@@ -42,6 +42,7 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 - **Cookies + redirects:** `Tab` disables auto-redirect and follows `Location` itself (max 10 hops), re-checking https-only and the filter on every hop, sending `Cookie` from and storing `Set-Cookie` into the storage partition on every hop. `Tab::fetch` is a top-level navigation (each hop partitions by its own site); `Tab::fetch_subresource(top, url, kind)` passes the page as source and the request type to the filter on every hop and uses the page's partition, so third-party rules apply.
 - **DNS cache:** in memory, one per resolver instance, so one per `Tab` (never shared across tabs). Honors answer TTLs capped at 300 s, never caches TTL 0, failures, or partial (A ok / AAAA failed) answers, and holds at most 512 hosts. Never written to disk.
 - **`Fetcher`** is now a thin single-tab wrapper over `Browser`/`Tab`, so there is one request path. `dawdle --fetch` uses `Browser::open_tab` directly and fetches several URLs in one tab.
+- **Pinned TLS/H2:** every client (including the DoH client) uses `tls::client_config()`, with explicit cipher suite, group, version and ALPN lists, 0-RTT off and one config per client. It also gets fixed HTTP/2 window and frame settings. Tests capture the real ClientHello and SETTINGS frame and pin JA4/JA3N; values are recorded in [TLS_FINGERPRINT.md](TLS_FINGERPRINT.md), along with the network-identity recommendation.
 - Not done yet: ECH, certificate pinning, Sec-Fetch-* headers (wait on the identity decision).
 
 ## dawdle-filter notes
