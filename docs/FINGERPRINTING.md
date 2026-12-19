@@ -31,17 +31,21 @@ Proposed (not yet implemented) refinement: per-surface overrides in `PrivacyPoli
 
 | Item | Current behavior |
 |---|---|
+| Source of values | All header values come from `FingerprintProfile` (`dawdle-net/src/headers.rs`). |
 | User-Agent | Constant `Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0` (`USER_AGENT`). |
 | Accept-Language | Constant `en-US,en;q=0.5`. |
 | Referer | Never sent (`.referer(false)`). Policy `Referrer::None`; `SameOriginOnly` is not implemented in the fetcher. |
-| Cookies | No cookie store. |
+| Cookies | Ephemeral, partitioned per tab and top-level site (`dawdle-storage`). |
 | Proxy env vars | Ignored (`no_proxy`). |
 | Redirects | Re-checked for HTTPS on each hop, max 10. |
 | TLS | reqwest 0.13 with the `rustls` feature, `min_tls_version` TLS 1.2. ClientHello is whatever rustls emits. |
 | HTTP/2 | reqwest `http2` feature (hyper/h2 defaults). |
 | DNS | DoH only, no system fallback. |
-| Navigation headers | `Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8` and `Upgrade-Insecure-Requests: 1`. HTTP/1.1 order is pinned by a test: accept, upgrade-insecure-requests, user-agent, accept-language, host (lowercase names; host last, unlike Firefox). |
-| Not done | Accept for non-navigation types (no subresource fetches yet), Accept-Encoding, Sec-Fetch-* (wait on t3bf3ba), Firefox-like H1 order/casing, H2 pseudo-header order (set by the h2 crate), TLS ClientHello shaping, H2 settings shaping, ECH, per-tab connection isolation. |
+| Accept | Per request type from the profile's `AcceptTable`: navigation/subdocument, image, script, style; font, media, xhr, websocket and other use `fetch`. `Upgrade-Insecure-Requests: 1` on navigations and subdocuments only. |
+| Accept-Encoding | `gzip, deflate, br`, and the client decodes all three. Body limits apply after decoding. |
+| Header order | HTTP/1.1 order is pinned by a test: user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, host. That is Firefox's order except that hyper puts `host` last and names are lowercase. |
+| Per-tab isolation | Own client, connection pool, TLS session cache, DoH resolver and DNS cache per tab. |
+| Not done | Sec-Fetch-* (wait on t3bf3ba), `Host` first and Title-Case names on H1, H2 pseudo-header order (set by the h2 crate), TLS ClientHello shaping, H2 settings shaping, ECH. |
 
 ### 2.2 The core problem: UA claims Firefox, the stack is not Firefox
 
@@ -350,7 +354,7 @@ Breaks: text-to-speech web features. Provided by: **Engine** (or by not implemen
 
 - Each field is a `ProfileValue<T>`: `Uniform(T)` (fixed constant), `Native` (`Fingerprint::Off`, engine passes the real value), `Absent` (surface must not exist), or `Randomized(T)` (derived from `seed`, only where section 5 allows it: canvas/audio readback noise and per-origin device IDs).
 - The `webrtc`, `webgl`, `webgpu`, `webassembly`, and `device_apis` switches yield `Absent` when false in every mode. WebGPU is `Absent` unless mode is `Off`, since no uniform adapter is designed.
-- Constants (`USER_AGENT`, `ACCEPT_LANGUAGE`, ...) are `pub const` in the module so `dawdle-net` can import them later; `dawdle-net` is not changed yet.
+- Constants (`USER_AGENT`, `ACCEPT_LANGUAGE`, ...) are `pub const` in the module. `dawdle-net` builds every request header from `FingerprintProfile::from_policy` (board task t7edb1a).
 - Values marked `[verify]` in code are unmeasured proposals. The Accept values for non-navigation requests, WebGL strings, storage quota, and 12-hour clock are proposals not given in this document.
 - A golden JSON snapshot (`crates/dawdle-core/tests/golden/default_profile.json`) fails on any change; regenerate with `DAWDLE_UPDATE_GOLDEN=1 cargo test -p dawdle-core`.
 

@@ -7,11 +7,12 @@
 //! on every hop the scheme policy and filter are re-checked and cookies are
 //! sent and stored.
 
+use super::headers::RequestHeaders;
 use super::{build_client, read_body, Error, Fetched, DEFAULT_MAX_BODY, MAX_REDIRECTS};
 use dawdle_core::PrivacyPolicy;
 use dawdle_filter::{AllowList, Decision, Filter, RequestType};
 use dawdle_storage::{PartitionJar, Session, StorageManager};
-use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
+use reqwest::header::{CONTENT_TYPE, LOCATION, SET_COOKIE};
 use reqwest::Url;
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ use std::sync::Arc;
 pub struct Browser {
     policy: PrivacyPolicy,
     filter: Arc<Filter>,
+    headers: Arc<RequestHeaders>,
     storage: StorageManager,
     max_body: usize,
 }
@@ -37,6 +39,7 @@ impl Browser {
         let b = Self {
             policy: policy.clone(),
             filter: Arc::new(filter),
+            headers: Arc::new(RequestHeaders::from_policy(policy)),
             storage,
             max_body: DEFAULT_MAX_BODY,
         };
@@ -58,6 +61,7 @@ impl Browser {
             client,
             session: self.storage.open_session(),
             filter: self.filter.clone(),
+            headers: self.headers.clone(),
             https_only: self.policy.https_only,
             max_body: self.max_body,
         })
@@ -74,6 +78,7 @@ pub struct Tab {
     client: reqwest::Client,
     session: Session,
     filter: Arc<Filter>,
+    headers: Arc<RequestHeaders>,
     https_only: bool,
     max_body: usize,
 }
@@ -108,6 +113,10 @@ impl Tab {
             .map_err(|e| Error::Policy(format!("storage: {e}")))
     }
 
+    pub fn set_max_body(&mut self, bytes: usize) {
+        self.max_body = bytes;
+    }
+
     /// Destroy this tab's connections and cookies now.
     pub fn close(self) {}
 
@@ -138,11 +147,9 @@ impl Tab {
                 .partition(top)
                 .map_err(|e| Error::Policy(format!("storage: {e}")))?;
 
-            let mut req = self.client.get(url.clone());
-            if let Some(c) = jar.cookies_for_request(&url) {
-                req = req.header(COOKIE, c);
-            }
-            let mut resp = req.send().await?;
+            let cookie = jar.cookies_for_request(&url);
+            let headers = self.headers.build(kind, cookie.as_deref());
+            let mut resp = self.client.get(url.clone()).headers(headers).send().await?;
 
             let set: Vec<&str> = resp
                 .headers()
@@ -442,5 +449,107 @@ mod tests {
         let c = s.conns();
         assert_eq!(c.len(), 2, "second tab must not reuse the first's pool");
         assert_ne!(c[0], c[1]);
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// One-shot server for a binary response body; returns the raw request.
+    fn serve_bytes(head: &'static str, body: Vec<u8>) -> (u16, std::thread::JoinHandle<String>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap();
+            let head = format!(
+                "{head}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&body);
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        (port, h)
+    }
+
+    const GZIP_HELLO: &str = "1f8b08000000000002ffcb48cdc9c9070086a6103605000000";
+
+    #[tokio::test]
+    async fn gzip_bodies_are_decoded() {
+        let head = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n";
+        let (port, srv) = serve_bytes(head, unhex(GZIP_HELLO));
+        let t = Browser::new(&policy()).unwrap().open_tab().unwrap();
+        let r = t.fetch(&format!("http://127.0.0.1:{port}/")).await.unwrap();
+        assert_eq!(r.body, b"hello");
+        assert!(srv
+            .join()
+            .unwrap()
+            .contains("accept-encoding: gzip, deflate, br"));
+    }
+
+    /// 229 bytes on the wire inflate to 200 000 zero bytes: the body limit
+    /// must apply to the decoded size, not the compressed size.
+    #[tokio::test]
+    async fn body_limit_applies_after_decompression() {
+        let bomb = format!(
+            "1f8b08000000000002ffedc13101000000c2a0f54f6d067fa0{}80d7007b58e05c400d0300",
+            "00".repeat(193)
+        );
+        let head = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n";
+        let (port, _srv) = serve_bytes(head, unhex(&bomb));
+        let b = Browser::new(&policy()).unwrap().with_max_body(10_000);
+        let t = b.open_tab().unwrap();
+        let err = t
+            .fetch(&format!("http://127.0.0.1:{port}/"))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::BodyTooLarge { limit: 10_000 }),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn subresource_headers_follow_request_type() {
+        use dawdle_core::fingerprint as fp;
+        let (port, srv) = serve_bytes("HTTP/1.1 200 OK\r\n", b"img".to_vec());
+        let t = Browser::new(&policy()).unwrap().open_tab().unwrap();
+        let page = format!("http://127.0.0.1:{port}/page");
+        let img = format!("http://127.0.0.1:{port}/a.png");
+        t.fetch_subresource(&page, &img, RequestType::Image)
+            .await
+            .unwrap();
+        let req = srv.join().unwrap();
+        assert!(
+            req.contains(&format!("accept: {}\r\n", fp::ACCEPT_IMAGE)),
+            "{req}"
+        );
+        assert!(!req.contains("upgrade-insecure-requests"), "{req}");
+        assert!(!req.to_ascii_lowercase().contains("referer"), "{req}");
+    }
+
+    /// A first-party subresource that redirects to a third party must be
+    /// checked as a third-party request of the original type (t5c9965).
+    #[tokio::test]
+    async fn subresource_redirect_to_third_party_is_blocked() {
+        let tracker = serve("127.0.0.2", |_| ok("", "tracked"));
+        let loc = format!("http://127.0.0.2:{}/pixel", tracker.port);
+        let first = serve("127.0.0.1", move |_| redirect(&loc, ""));
+        let t = Browser::new(&policy()).unwrap().open_tab().unwrap();
+        let page = format!("http://127.0.0.1:{}/", first.port);
+        let err = t
+            .fetch_subresource(&page, &format!("{page}img"), RequestType::Image)
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:?}").contains("redirect blocked by filter"),
+            "{err:?}"
+        );
+        assert!(tracker.conns().is_empty(), "tracker was contacted");
     }
 }
