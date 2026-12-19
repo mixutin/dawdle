@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 /// Identical for every user so it carries no information (same approach as Tor Browser).
 pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
 const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.5";
+/// Navigation `Accept`, normative in docs/FINGERPRINTING.md section 2.3.
+const ACCEPT_NAVIGATION: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 const MAX_REDIRECTS: usize = 10;
 const MAX_DNS_RESPONSE: usize = 64 * 1024;
 /// Long TTLs are cut so a resolver cannot pin an answer (or a tracking IP) for long.
@@ -338,7 +340,13 @@ impl Fetcher {
             return Err(Error::Policy(format!("blocked by filter: {reason}")));
         }
 
-        let mut resp = self.client.get(parsed).send().await?;
+        let mut resp = self
+            .client
+            .get(parsed)
+            .header(reqwest::header::ACCEPT, ACCEPT_NAVIGATION)
+            .header(reqwest::header::UPGRADE_INSECURE_REQUESTS, "1")
+            .send()
+            .await?;
         let status = resp.status().as_u16();
         let final_url = resp.url().to_string();
         let content_type = resp
@@ -415,6 +423,39 @@ mod tests {
         assert!(
             format!("{err:?}").contains("redirect blocked by filter"),
             "{err:?}"
+        );
+    }
+
+    /// Header order is observable on the wire; this pins it so changes are deliberate.
+    #[tokio::test]
+    async fn navigation_headers_are_fixed_in_value_and_order() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            let _ = s.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let p = PrivacyPolicy {
+            https_only: false,
+            ..Default::default()
+        };
+        let url = format!("http://127.0.0.1:{port}/");
+        Fetcher::new(&p).unwrap().fetch(&url).await.unwrap();
+        let raw = server.join().unwrap();
+        let headers: Vec<&str> = raw.lines().skip(1).take_while(|l| !l.is_empty()).collect();
+        assert_eq!(
+            headers,
+            [
+                format!("accept: {ACCEPT_NAVIGATION}").as_str(),
+                "upgrade-insecure-requests: 1",
+                format!("user-agent: {USER_AGENT}").as_str(),
+                format!("accept-language: {ACCEPT_LANGUAGE}").as_str(),
+                format!("host: 127.0.0.1:{port}").as_str(),
+            ]
         );
     }
 

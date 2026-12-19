@@ -40,7 +40,8 @@ Proposed (not yet implemented) refinement: per-surface overrides in `PrivacyPoli
 | TLS | reqwest 0.13 with the `rustls` feature, `min_tls_version` TLS 1.2. ClientHello is whatever rustls emits. |
 | HTTP/2 | reqwest `http2` feature (hyper/h2 defaults). |
 | DNS | DoH only, no system fallback. |
-| Not done | Accept/Accept-Encoding normalization per request type, header ordering control, TLS ClientHello shaping, H2 settings shaping, ECH, per-tab connection isolation. |
+| Navigation headers | `Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8` and `Upgrade-Insecure-Requests: 1`. HTTP/1.1 order is pinned by a test: accept, upgrade-insecure-requests, user-agent, accept-language, host (lowercase names; host last, unlike Firefox). |
+| Not done | Accept for non-navigation types (no subresource fetches yet), Accept-Encoding, Sec-Fetch-* (wait on t3bf3ba), Firefox-like H1 order/casing, H2 pseudo-header order (set by the h2 crate), TLS ClientHello shaping, H2 settings shaping, ECH, per-tab connection isolation. |
 
 ### 2.2 The core problem: UA claims Firefox, the stack is not Firefox
 
