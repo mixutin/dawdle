@@ -9,6 +9,12 @@ mod tab;
 
 pub use tab::{Browser, Tab};
 
+/// Entry points for the cargo-fuzz targets; not a stable API.
+#[doc(hidden)]
+pub mod fuzzing {
+    pub use crate::dns::{build_query, parse_response};
+}
+
 use dawdle_core::{Dns, PrivacyPolicy, Proxy};
 use dawdle_filter::{AllowList, Decision, Filter, RequestType};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};

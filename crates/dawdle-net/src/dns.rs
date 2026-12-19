@@ -9,6 +9,13 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 pub const TYPE_A: u16 = 1;
 pub const TYPE_AAAA: u16 = 28;
 
+/// Most addresses returned from one response; extra matching records are ignored.
+pub const MAX_ADDRS: usize = 64;
+/// Smallest possible question entry: root name (1) + qtype + qclass.
+const MIN_QUESTION: usize = 5;
+/// Smallest possible resource record: root name (1) + type, class, ttl, rdlength.
+const MIN_RECORD: usize = 11;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DnsError {
     BadName(String),
@@ -33,7 +40,7 @@ impl std::error::Error for DnsError {}
 /// Build a recursive query. The ID is 0, as RFC 8484 recommends for cacheability.
 pub fn build_query(name: &str, qtype: u16) -> Result<Vec<u8>, DnsError> {
     let host = name.strip_suffix('.').unwrap_or(name);
-    if host.is_empty() || host.len() > 253 || !host.is_ascii() {
+    if host.is_empty() || host.len() > 253 || !host.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(DnsError::BadName(name.into()));
     }
     let mut out = Vec::with_capacity(host.len() + 18);
@@ -89,6 +96,13 @@ pub fn parse_response(buf: &[u8], qtype: u16) -> Result<(Vec<IpAddr>, u32), DnsE
     let qd = u16_at(buf, 4)?;
     let an = u16_at(buf, 6)?;
 
+    // Fail fast when the header claims more entries than can fit in the message,
+    // so a tiny packet cannot make us loop over a huge count.
+    let claimed = usize::from(qd) * MIN_QUESTION + usize::from(an) * MIN_RECORD;
+    if claimed > buf.len() - 12 {
+        return Err(DnsError::Truncated);
+    }
+
     let mut pos = 12;
     for _ in 0..qd {
         pos = skip_name(buf, pos)? + 4;
@@ -106,6 +120,9 @@ pub fn parse_response(buf: &[u8], qtype: u16) -> Result<(Vec<IpAddr>, u32), DnsE
         let rdlen = u16_at(buf, pos + 8)? as usize;
         let start = pos + 10;
         let rdata = buf.get(start..start + rdlen).ok_or(DnsError::Truncated)?;
+        if addrs.len() >= MAX_ADDRS {
+            break;
+        }
         match (rtype == qtype, rtype, rdlen) {
             (true, TYPE_A, 4) => {
                 addrs.push(IpAddr::V4(Ipv4Addr::new(
@@ -231,3 +248,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod proptests;

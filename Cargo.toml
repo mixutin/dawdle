@@ -2,6 +2,8 @@
 resolver = "2"
 members = ["crates/dawdle-core", "crates/dawdle-filter", "crates/dawdle-net", "crates/dawdle-shell", "crates/dawdle-storage", "crates/swarm"]
 
+exclude = ["crates/dawdle-net/fuzz"]
+
 [workspace.package]
 version = "0.0.1"
 edition = "2021"
