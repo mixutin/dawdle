@@ -409,6 +409,10 @@ mod tests {
                 format!("accept-language: {}", fp::ACCEPT_LANGUAGE).as_str(),
                 format!("accept-encoding: {}", fp::ACCEPT_ENCODING).as_str(),
                 "upgrade-insecure-requests: 1",
+                "sec-fetch-dest: document",
+                "sec-fetch-mode: navigate",
+                "sec-fetch-site: none",
+                "sec-fetch-user: ?1",
                 format!("host: 127.0.0.1:{port}").as_str(),
             ]
         );

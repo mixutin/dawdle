@@ -36,7 +36,7 @@ Plain JA3 is not recorded because it changes on every connection.
 
 ### HTTP/1.1 header order
 
-user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, host. Names are lowercase. See `crates/dawdle-net/src/headers.rs`.
+user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, sec-fetch-dest, sec-fetch-mode, sec-fetch-site, [sec-fetch-user], host. Names are lowercase. See `crates/dawdle-net/src/headers.rs`.
 
 ## What could not be pinned
 
@@ -44,9 +44,9 @@ user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure
 - **H2 pseudo-header order and HPACK choices** come from the `h2` crate.
 - **MAX_HEADER_LIST_SIZE** is hyper's default. Firefox does not send it, and sends HEADER_TABLE_SIZE=65536, which hyper's client builder does not expose.
 
-## Network identity: recommendation (board task t3bf3ba)
+## Network identity: decided (board task t3bf3ba)
 
-**Recommendation: own identity (option 1 in FINGERPRINTING.md 2.2).** The owner decides. Until then this is a recommendation, not a decision.
+**Decision: own identity (option 1 in FINGERPRINTING.md 2.2).** It follows from the owner's choice on 2026-12-20 to keep the Rust + Servo path rather than build on Firefox ESR (see ARCHITECTURE.md, "Decisions").
 
 Reasons, from building the pinning above:
 
@@ -54,8 +54,8 @@ Reasons, from building the pinning above:
 2. **Mimicking would mean swapping the TLS stack.** NSS or BoringSSL bindings would put a large C library in the trusted surface, against principle 4 in ARCHITECTURE.md, and would need tracking of every ESR change.
 3. **A half-mimic is worse than none.** Right now the UA says Firefox while JA4 says "rustls". That combination is rarer than either part alone.
 
-If the owner agrees, the follow-up work is:
+Follow-up work:
 
-- Choose the UA. Either keep the Firefox-shaped string for site compatibility, accepting the mismatch at the TLS layer, or adopt a generic Dawdle UA. The JS-visible `navigator.userAgent` must match whichever is chosen. Then update `USER_AGENT` in `dawdle-core/src/fingerprint.rs` and the golden snapshot.
-- Decide on Sec-Fetch-* headers. Send them per request type, as every current browser does; leaving them out is rare.
+- Choose the UA (still open for the owner). Either keep the Firefox-shaped string for site compatibility, accepting the mismatch at the TLS layer, or adopt a generic Dawdle UA. The JS-visible `navigator.userAgent` must match whichever is chosen. Then update `USER_AGENT` in `dawdle-core/src/fingerprint.rs` and the golden snapshot.
+- Sec-Fetch-* headers: done. Sent per request type and initiator, as every current browser does (see ARCHITECTURE.md, dawdle-net notes).
 - Keep this file's values stable across releases and change them only together with deliberate stack upgrades.

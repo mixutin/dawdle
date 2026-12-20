@@ -7,7 +7,7 @@
 //! on every hop the scheme policy and filter are re-checked and cookies are
 //! sent and stored.
 
-use super::headers::RequestHeaders;
+use super::headers::{FetchMeta, FetchSite, RequestHeaders};
 use super::{build_client, read_body, Error, Fetched, DEFAULT_MAX_BODY, MAX_REDIRECTS};
 use dawdle_core::PrivacyPolicy;
 use dawdle_filter::{AllowList, Decision, Filter, RequestType};
@@ -139,6 +139,7 @@ impl Tab {
         initiator: Option<Url>,
     ) -> Result<Fetched, Error> {
         let mut url = start;
+        let has_initiator = initiator.is_some();
         let mut chain: Vec<Url> = initiator.into_iter().collect();
         for hop in 0..=MAX_REDIRECTS {
             let what = if hop == 0 { "" } else { "redirect " };
@@ -170,7 +171,16 @@ impl Tab {
                 .context_for(&url, &chain_refs, ctx.is_none())
                 .unwrap_or(SameSiteContext::CrossSite);
             let cookie = jar.cookies_for_request_in(&url, same_site);
-            let headers = self.headers.build(kind, cookie.as_deref());
+            let (init, hops) = match chain.split_first() {
+                Some((i, rest)) if has_initiator => (Some(i), rest),
+                _ => (None, &chain[..]),
+            };
+            let meta = FetchMeta {
+                site: FetchSite::compute(init, hops.iter().chain([&url])),
+                // A top-level navigation: typed, or a link the user followed.
+                user_activated: ctx.is_none(),
+            };
+            let headers = self.headers.build(kind, cookie.as_deref(), Some(meta));
             let mut resp = self.client.get(url.clone()).headers(headers).send().await?;
 
             let set: Vec<&str> = resp
@@ -554,6 +564,52 @@ mod tests {
         );
         assert!(!req.contains("upgrade-insecure-requests"), "{req}");
         assert!(!req.to_ascii_lowercase().contains("referer"), "{req}");
+        for h in [
+            "sec-fetch-dest: image",
+            "sec-fetch-mode: no-cors",
+            "sec-fetch-site: same-origin",
+        ] {
+            assert!(req.contains(&format!("{h}\r\n")), "{h}: {req}");
+        }
+        assert!(!req.contains("sec-fetch-user"), "{req}");
+    }
+
+    /// Echoes the request's Sec-Fetch-Site and Sec-Fetch-User.
+    fn sec_fetch_echo(req: &str) -> String {
+        let get = |name: &str| {
+            req.lines()
+                .find_map(|l| l.strip_prefix(name))
+                .unwrap_or("-")
+                .trim()
+                .to_owned()
+        };
+        ok(
+            "",
+            &format!("{} {}", get("sec-fetch-site:"), get("sec-fetch-user:")),
+        )
+    }
+
+    #[tokio::test]
+    async fn sec_fetch_site_tracks_initiator_and_redirects() {
+        let s = serve("127.0.0.1", sec_fetch_echo);
+        let target = format!("http://127.0.0.1:{}/x", s.port);
+        let back = target.clone();
+        let bounce = serve("127.0.0.2", move |_| redirect(&back, ""));
+        let t = Browser::new(&policy()).unwrap().open_tab().unwrap();
+        let body = |r: Fetched| String::from_utf8(r.body).unwrap();
+        let base = format!("http://127.0.0.1:{}", s.port);
+
+        assert_eq!(body(t.fetch(&target).await.unwrap()), "none ?1");
+        let link = t.fetch_from(&format!("{base}/a"), &target).await.unwrap();
+        assert_eq!(body(link), "same-origin ?1");
+        let other = t.fetch_from("http://127.0.0.2/", &target).await.unwrap();
+        assert_eq!(body(other), "cross-site ?1");
+        // A same-origin link that bounces through another site arrives cross-site.
+        let via = format!("http://127.0.0.2:{}/", bounce.port);
+        let r = t.fetch_from(&format!("{base}/a"), &via).await.unwrap();
+        assert_eq!(body(r), "cross-site ?1");
+        // A typed URL stays "none" through the redirect.
+        assert_eq!(body(t.fetch(&via).await.unwrap()), "none ?1");
     }
 
     /// A first-party subresource that redirects to a third party must be

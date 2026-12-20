@@ -19,6 +19,12 @@ pub use cookie::{
 };
 
 use cookie::{host_of, site_of, Jar};
+
+/// The site (registrable domain, per the public suffix list) of an http(s)
+/// URL, or `None` if it has no host. IP hosts are their own site.
+pub fn site_of_url(url: &Url) -> Option<String> {
+    Some(site_of(&host_of(url)?))
+}
 use dawdle_core::{PrivacyPolicy, Storage};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};

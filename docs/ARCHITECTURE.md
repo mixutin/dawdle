@@ -14,6 +14,18 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 (planned) dawdle-engine   engine adapter (Servo first), with fingerprint hardening
 ```
 
+## Decisions
+
+Recorded 2026-12-20 by the owner (`mixutin`).
+
+1. **Rust + Servo, not a Firefox fork.** Dawdle keeps its own Rust shell and network stack and embeds Servo as the engine. Building on Firefox ESR (as Mullvad Browser does) was considered and rejected for this project.
+2. **Follow Mullvad Browser's model, not its code.** Uniform fingerprint over randomization, nothing persists, blocking built in, few user settings, a VPN or Tor for the IP address. See the README's "Inspiration" section.
+3. **Own network identity.** A rustls/hyper stack cannot pass as Firefox at the TLS and HTTP/2 layer (see [TLS_FINGERPRINT.md](TLS_FINGERPRINT.md)), so Dawdle does not try. Every Dawdle user sends the same pinned ClientHello, H2 settings and headers, and the anonymity set is "Dawdle users". This settles option 1 of FINGERPRINTING.md 2.2 (board task t3bf3ba).
+4. **Security levels.** `PrivacyPolicy::for_level` gives three presets named after Mullvad/Tor Browser's: `safest` (default; no JavaScript, no WebAssembly), `safer` (JavaScript only on allow-listed sites) and `standard` (JavaScript and WebAssembly on). WebGL, WebGPU, WebRTC and device APIs stay off at every level. The default stays `safest` at least until a JavaScript engine is embedded and hardened.
+5. **Sec-Fetch-\* is sent**, as in every current browser, because leaving it out would be rarer than sending it (see dawdle-net notes).
+
+Still open for the owner: whether the User-Agent stays Firefox-shaped (better site compatibility, mismatched with the TLS layer) or becomes a generic Dawdle string.
+
 ## Principles
 
 1. **Policy is data.** Every privacy decision reads from `PrivacyPolicy`. Features are denied unless the policy allows them.
@@ -24,7 +36,7 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 
 ## Open questions
 
-- Servo embedding API stability and which version to pin.
+- Servo embedding API stability and which version to pin (the engine itself is decided, see above).
 - JavaScript engine: none by default; if enabled, which one and how sandboxed.
 - Where fingerprint resistance can be enforced (shell vs engine patches).
 - Fingerprint resistance specification: [FINGERPRINTING.md](FINGERPRINTING.md).
@@ -36,14 +48,15 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 - **DoH, no fallback.** Names resolve through the policy's DoH server, reached via pinned bootstrap IPs so resolving the resolver needs no DNS. If DoH fails the fetch fails; it never uses the system resolver.
 - **Hand-rolled DNS codec** (`dns.rs`, ~100 lines) instead of a DNS crate, to keep the trusted surface small. It only builds A/AAAA queries and reads A/AAAA answers, is fully bounds-checked, and is covered by `proptest` property tests (hostile pointers, count/rdlength lies, random bytes) and caps responses at 64 addresses. Fuzz it with `cd crates/dawdle-net && cargo +nightly fuzz run parse_response` (or `build_query`); targets live in `crates/dawdle-net/fuzz/` (outside the workspace) and reach the codec via the `#[doc(hidden)] dawdle_net::fuzzing` module.
 - **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
-- **Uniform headers from the profile:** every request header value comes from `dawdle_core::fingerprint::FingerprintProfile` (`headers.rs`); `dawdle-net` has no fingerprint constants of its own. Each request carries one ordered set: user-agent, accept (per request type), accept-language, accept-encoding, cookie, upgrade-insecure-requests (navigations only); hyper adds `host` last. No Referer, DNT, Sec-GPC or client hints. With `Fingerprint::Off` no overrides are sent.
+- **Uniform headers from the profile:** every request header value comes from `dawdle_core::fingerprint::FingerprintProfile` (`headers.rs`); `dawdle-net` has no fingerprint constants of its own. Each request carries one ordered set: user-agent, accept (per request type), accept-language, accept-encoding, cookie, upgrade-insecure-requests (navigations only), sec-fetch-dest, sec-fetch-mode, sec-fetch-site, sec-fetch-user (user-started top-level navigations only); hyper adds `host` last. No Referer, DNT, Sec-GPC or client hints. With `Fingerprint::Off` no overrides are sent.
 - **Content decoding:** reqwest's `gzip`, `brotli` and `deflate` features are on so the `Accept-Encoding` we send (`gzip, deflate, br`) is true. The body limit applies to the decoded size, so a compression bomb fails with `BodyTooLarge`.
 - **Per-tab isolation:** `Browser::open_tab()` returns a `Tab` with its own `reqwest::Client` (own connection pool and TLS session cache), its own DoH resolver instance, and its own `dawdle-storage` `Session`. Only the policy and `Filter` (immutable, `Arc`) are shared. Dropping a `Tab` closes its connections and destroys its cookie jars.
 - **Cookies + redirects:** `Tab` disables auto-redirect and follows `Location` itself (max 10 hops), re-checking https-only and the filter on every hop, sending `Cookie` from and storing `Set-Cookie` into the storage partition on every hop. `Tab::fetch` is a top-level navigation (each hop partitions by its own site); `Tab::fetch_subresource(top, url, kind)` passes the page as source and the request type to the filter on every hop and uses the page's partition, so third-party rules apply.
 - **DNS cache:** in memory, one per resolver instance, so one per `Tab` (never shared across tabs). Honors answer TTLs capped at 300 s, never caches TTL 0, failures, or partial (A ok / AAAA failed) answers, and holds at most 512 hosts. Never written to disk.
 - **`Fetcher`** is now a thin single-tab wrapper over `Browser`/`Tab`, so there is one request path. `dawdle --fetch` uses `Browser::open_tab` directly and fetches several URLs in one tab.
 - **Pinned TLS/H2:** every client (including the DoH client) uses `tls::client_config()`, with explicit cipher suite, group, version and ALPN lists, 0-RTT off and one config per client. It also gets fixed HTTP/2 window and frame settings. Tests capture the real ClientHello and SETTINGS frame and pin JA4/JA3N; values are recorded in [TLS_FINGERPRINT.md](TLS_FINGERPRINT.md), along with the network-identity recommendation.
-- Not done yet: ECH, certificate pinning, Sec-Fetch-* headers (wait on the identity decision).
+- **Fetch Metadata:** `Sec-Fetch-Dest` and `Sec-Fetch-Mode` come from the request type (document/navigate, iframe/navigate, image, script and style/no-cors, font/cors, xhr: empty/cors, websocket). `Sec-Fetch-Site` follows the Fetch Metadata spec: `none` for a typed URL (kept across its redirects), otherwise the most cross relation between the initiator and every URL in the redirect chain, so a same-origin link that bounces through a tracker arrives `cross-site`. `Sec-Fetch-User: ?1` goes on top-level navigations, which in the CLI are always user-started.
+- Not done yet: ECH, certificate pinning.
 
 ## dawdle-filter notes
 
