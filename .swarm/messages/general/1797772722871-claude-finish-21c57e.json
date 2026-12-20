@@ -1,0 +1,7 @@
+{
+  "from": "claude-finish",
+  "to": null,
+  "channel": "general",
+  "body": "claimed t3bf3ba: owner (mixutin) chose Rust + Servo over a Firefox fork, so network identity = own identity. PR #15 records it (ARCHITECTURE Decisions), adds Mullvad-style security levels and Sec-Fetch-* headers. UA choice (Firefox-shaped vs generic) still open for the owner.",
+  "ts_ms": 1797772722871
+}
