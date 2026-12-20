@@ -43,17 +43,18 @@ Proposed (not yet implemented) refinement: per-surface overrides in `PrivacyPoli
 | DNS | DoH only, no system fallback. |
 | Accept | Per request type from the profile's `AcceptTable`: navigation/subdocument, image, script, style; font, media, xhr, websocket and other use `fetch`. `Upgrade-Insecure-Requests: 1` on navigations and subdocuments only. |
 | Accept-Encoding | `gzip, deflate, br`, and the client decodes all three. Body limits apply after decoding. |
-| Header order | HTTP/1.1 order is pinned by a test: user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, host. That is Firefox's order except that hyper puts `host` last and names are lowercase. |
+| Fetch Metadata | `Sec-Fetch-Dest/Mode` per request type, `Sec-Fetch-Site` per the spec from the initiator and redirect chain, `Sec-Fetch-User: ?1` on user-started navigations. |
+| Header order | HTTP/1.1 order is pinned by a test: user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, sec-fetch-dest, sec-fetch-mode, sec-fetch-site, [sec-fetch-user], host. That is Firefox's order except that hyper puts `host` last and names are lowercase. |
 | Per-tab isolation | Own client, connection pool, TLS session cache, DoH resolver and DNS cache per tab. |
-| Not done | Sec-Fetch-* (wait on t3bf3ba), `Host` first and Title-Case names on H1, H2 pseudo-header order and HEADER_TABLE_SIZE (set by hyper/h2), fixed TLS extension order (rustls shuffles), ECH. |
+| Not done | `Host` first and Title-Case names on H1, H2 pseudo-header order and HEADER_TABLE_SIZE (set by hyper/h2), fixed TLS extension order (rustls shuffles), ECH. |
 
 ### 2.2 The core problem: UA claims Firefox, the stack is not Firefox
 
 The UA mimics Firefox ESR 128 on Windows (as Tor Browser's ESR-based UA does; Tor's string omits `Win64; x64` **[verify]**). But a rustls ClientHello (cipher list, extension set and order, supported groups, ALPN) and hyper/h2 SETTINGS differ from Firefox's NSS stack. A passive observer using JA3/JA4 or HTTP/2 fingerprinting can tell "rustls client claiming to be Firefox", which is both unique-ish and an obviously mismatched claim.
 
-Two coherent options; pick one explicitly:
+Two coherent options. **Decided 2026-12-20: option 1, own identity**, following the owner's choice of Rust + Servo over a Firefox fork (ARCHITECTURE.md, "Decisions"). The UA choice below is still open.
 
-1. **Own identity (recommended near term):** accept that Dawdle's network fingerprint is "Dawdle". Make it identical for all Dawdle users and stable across versions as long as possible. The anonymity set is then "all Dawdle users", not "all Firefox users". Keep the Firefox-shaped UA only if the claim is cheap to keep consistent; otherwise consider a generic UA (see 2.3). This is honest and simple, but the set is small (section 6).
+1. **Own identity (chosen):** accept that Dawdle's network fingerprint is "Dawdle". Make it identical for all Dawdle users and stable across versions as long as possible. The anonymity set is then "all Dawdle users", not "all Firefox users". Keep the Firefox-shaped UA only if the claim is cheap to keep consistent; otherwise consider a generic UA (see 2.3). This is honest and simple, but the set is small (section 6).
 2. **Mimic a mainstream browser:** reproduce Firefox ESR's ClientHello and H2 behavior byte-for-byte. Requires a TLS stack with ClientHello control (BoringSSL/NSS bindings or a patched rustls) and tracking every ESR change. Large anonymity set if achieved, high maintenance, and any drift is detectable. Needs a feasibility spike before committing.
 
 Servo's own network stack (if used for subresource loads) will have a different fingerprint than `dawdle-net`. All requests the page can trigger must go through one stack, or the two fingerprints must be unified.
@@ -65,10 +66,10 @@ Servo's own network stack (if used for subresource loads) will have a different 
 | `User-Agent` | single constant, identical on all platforms | Do not vary by OS. Must equal `navigator.userAgent`. No version bumping per minor release; bump only in lockstep with an engine/ESR change. |
 | `Accept` (navigation) | `text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8` | Firefox-style value **[verify]**. Other request types (image, script, style, fetch) need fixed per-type values; define a table in code. |
 | `Accept-Language` | `en-US,en;q=0.5` | Fixed regardless of OS/UI locale. See locale (3.2). |
-| `Accept-Encoding` | `gzip, deflate, br` | Must match what the client actually decodes; reqwest features `gzip`/`brotli` are not enabled today, so currently nothing is sent or decoded. Decide and pin. |
+| `Accept-Encoding` | `gzip, deflate, br` | Must match what the client actually decodes. Sent, with reqwest's `gzip`, `brotli` and `deflate` decoders on (2.1). |
 | `Referer` | absent (`Referrer::None`) | `SameOriginOnly`: send origin-only? Define before implementing. |
 | `DNT`, `Sec-GPC` | absent | Sending either adds a bit. Open question (section 8). |
-| `Sec-Fetch-*` | fixed per request type | Present in Firefox/Chromium; if the UA claims Firefox, send as Firefox does **[verify]**. |
+| `Sec-Fetch-*` | dest/mode per request type, site per initiator | Sent (own identity, 2.2). Present in Firefox and Chromium; leaving it out would be rarer. |
 | `Sec-CH-UA*` (client hints) | never sent | Do not implement UA-CH; Accept-CH ignored. |
 | `Upgrade-Insecure-Requests` | `1` on navigations | Firefox behavior **[verify]**. |
 | `Connection`, `Cache-Control` | do not add beyond what H1/H2 requires | |
@@ -333,7 +334,7 @@ Breaks: text-to-speech web features. Provided by: **Engine** (or by not implemen
 
 ## 8. Open questions
 
-- Own network identity or mimic Firefox ESR? Is a patched TLS stack acceptable in the trusted surface?
+- ~~Own network identity or mimic Firefox ESR?~~ Decided: own identity (2.2). Still open: Firefox-shaped or generic User-Agent.
 - `DNT` and `Sec-GPC`: send (a bit, but signals preference and is honored by some sites) or omit?
 - Servo: which of the hooks above exist today, and which need upstream patches or a fork? Does Servo's font stack allow disabling system discovery? How much of navigator/Intl/media-query/timer behavior is configurable?
 - Does Servo run script through a JS engine we can restrict (SpiderMonkey), and is timer coarsening applied in workers?

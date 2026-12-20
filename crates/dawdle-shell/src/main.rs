@@ -3,7 +3,8 @@ use dawdle_filter::{AllowList, Filter};
 use dawdle_net::Browser;
 
 const USAGE: &str = "\
-usage: dawdle [--config <file>] [--site <host>] <command>
+usage: dawdle [--config <file>] [--site <host>] [--security-level <level>] <command>
+levels: standard | safer | safest (default: safest, or the config's security_level)
 commands:
   --print-policy                 show the effective privacy policy
   --print-profile                show the fingerprint profile derived from it (JSON)
@@ -31,6 +32,7 @@ enum Command {
 #[derive(Debug, PartialEq, Eq)]
 struct Args {
     config: Option<String>,
+    level: Option<dawdle_core::SecurityLevel>,
     site: Option<String>,
     command: Command,
 }
@@ -40,6 +42,7 @@ struct Args {
 fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut config = None;
     let mut site = None;
+    let mut level = None;
     let mut command: Option<&str> = None;
     let mut urls = Vec::new();
     let mut filter_lists = Vec::new();
@@ -53,6 +56,13 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         match a.as_str() {
             "--config" => config = Some(value("--config")?),
             "--site" => site = Some(value("--site")?),
+            "--security-level" => {
+                let v = value("--security-level")?;
+                level = Some(
+                    dawdle_core::SecurityLevel::parse(&v)
+                        .ok_or_else(|| format!("unknown security level '{}'", sanitize(&v)))?,
+                );
+            }
             "--filter-list" => filter_lists.push(value("--filter-list")?),
             c @ ("--print-policy" | "--print-profile" | "--fetch" | "-h" | "--help") => {
                 if command.is_some() {
@@ -80,6 +90,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     };
     Ok(Args {
         config,
+        level,
         site,
         command,
     })
@@ -126,19 +137,26 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let args = parse_args(&raw).unwrap_or_else(|e| fail(&format!("error: {e}\n{USAGE}"), 2));
 
-    let mut policy = PrivacyPolicy::default();
-    if let Some(path) = &args.config {
-        let c = dawdle_core::Config::load(path).unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
-        for w in c.loosened() {
-            eprintln!("warning: loosened: {w}");
+    let mut config = match &args.config {
+        Some(path) => {
+            dawdle_core::Config::load(path).unwrap_or_else(|e| fail(&format!("error: {e}"), 1))
         }
-        // Per-site overrides apply to the site being visited unless --site says otherwise.
-        let site = args.site.clone().or_else(|| match &args.command {
-            Command::Fetch { urls, .. } => host_of(&urls[0]),
-            _ => None,
-        });
-        policy = c.policy_for(site.as_deref().unwrap_or(""));
+        None => dawdle_core::Config::default(),
+    };
+    if let Some(level) = args.level {
+        config = config
+            .with_security_level(level)
+            .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
     }
+    for w in config.loosened() {
+        eprintln!("warning: loosened: {w}");
+    }
+    // Per-site overrides apply to the site being visited unless --site says otherwise.
+    let site = args.site.clone().or_else(|| match &args.command {
+        Command::Fetch { urls, .. } => host_of(&urls[0]),
+        _ => None,
+    });
+    let policy: PrivacyPolicy = config.policy_for(site.as_deref().unwrap_or(""));
     if let Err(e) = policy.validate() {
         fail(&format!("invalid policy: {e}"), 1);
     }
@@ -226,6 +244,15 @@ mod tests {
         );
         let p = parse("--print-profile --config c.toml").unwrap();
         assert_eq!(p.command, Command::PrintProfile);
+    }
+
+    #[test]
+    fn security_level_flag() {
+        use dawdle_core::SecurityLevel;
+        let a = parse("--security-level standard --print-policy").unwrap();
+        assert_eq!(a.level, Some(SecurityLevel::Standard));
+        assert!(parse("--security-level paranoid --print-policy").is_err());
+        assert!(parse("--security-level").is_err());
     }
 
     #[test]

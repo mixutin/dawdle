@@ -16,7 +16,7 @@
 //! specific ones apply first: suffix keys by increasing length, then the
 //! exact key last, so the most specific entry wins per field.
 
-use crate::{Dns, Fingerprint, JavaScript, PrivacyPolicy, Proxy, Referrer, Storage};
+use crate::{Dns, Fingerprint, JavaScript, PrivacyPolicy, Proxy, Referrer, SecurityLevel, Storage};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -131,6 +131,9 @@ impl SiteOverride {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
+    /// Base preset; `[policy]` keys are applied on top of it.
+    #[serde(default)]
+    security_level: Option<SecurityLevel>,
     #[serde(default)]
     policy: PolicyPatch,
     #[serde(default)]
@@ -139,6 +142,7 @@ struct RawConfig {
 
 #[derive(Debug, Clone, Default)]
 pub struct Config {
+    level: Option<SecurityLevel>,
     global: PolicyPatch,
     sites: BTreeMap<String, SiteOverride>,
 }
@@ -199,6 +203,7 @@ impl Config {
         }
         let raw: RawConfig = toml::from_str(s).map_err(|e| ConfigError::Parse(e.to_string()))?;
         let cfg = Config {
+            level: raw.security_level,
             global: raw.policy,
             sites: raw.sites,
         };
@@ -224,9 +229,21 @@ impl Config {
         Self::from_toml_str(&s)
     }
 
-    /// The global policy (defaults plus `[policy]`), with no site applied.
+    /// The security level the file starts from (`Safest` if not set).
+    pub fn security_level(&self) -> SecurityLevel {
+        self.level.unwrap_or(SecurityLevel::Safest)
+    }
+
+    /// Replace the file's base security level (e.g. from a command-line flag).
+    pub fn with_security_level(mut self, level: SecurityLevel) -> Result<Self, ConfigError> {
+        self.level = Some(level);
+        self.validate()?;
+        Ok(self)
+    }
+
+    /// The global policy (security level plus `[policy]`), with no site applied.
     pub fn global_policy(&self) -> PrivacyPolicy {
-        let mut p = PrivacyPolicy::default();
+        let mut p = PrivacyPolicy::for_level(self.security_level());
         self.global.apply(&mut p);
         p
     }
@@ -506,5 +523,39 @@ mod tests {
                 "sites.\"example.com\".webgl: enabled".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn security_level_is_the_base_for_policy_and_sites() {
+        let c = Config::from_toml_str(
+            r#"
+            security_level = "standard"
+            [policy]
+            webassembly = false
+            [sites."bank.example"]
+            javascript = "off"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.security_level(), SecurityLevel::Standard);
+        let g = c.global_policy();
+        assert_eq!(g.javascript, JavaScript::On);
+        assert!(!g.webassembly);
+        assert_eq!(c.policy_for("bank.example").javascript, JavaScript::Off);
+        // Standard turns on JavaScript and WebAssembly, so it is reported as loosened.
+        assert!(c
+            .loosened()
+            .iter()
+            .any(|w| w.starts_with("policy.javascript")));
+    }
+
+    #[test]
+    fn security_level_defaults_to_safest_and_can_be_replaced() {
+        let c = Config::from_toml_str("").unwrap();
+        assert_eq!(c.security_level(), SecurityLevel::Safest);
+        assert_eq!(c.global_policy(), PrivacyPolicy::default());
+        let c = c.with_security_level(SecurityLevel::Safer).unwrap();
+        assert_eq!(c.global_policy().javascript, JavaScript::AllowList);
+        assert!(Config::from_toml_str("security_level = \"paranoid\"").is_err());
     }
 }

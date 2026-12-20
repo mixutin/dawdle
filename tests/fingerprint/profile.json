@@ -28,6 +28,10 @@
       "source": "uniform",
       "value": true
     },
+    "sec_fetch": {
+      "source": "uniform",
+      "value": true
+    },
     "dnt": {
       "source": "absent"
     },

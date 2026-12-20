@@ -15,7 +15,8 @@ A privacy-first browser written in Rust. Take your time; nobody's watching.
 
 ## Goals
 
-- Maximum privacy by default: JavaScript off, ephemeral storage, no WebRTC/WebGL, DoH only, uniform fingerprint.
+- Maximum privacy by default: ephemeral storage, no WebRTC/WebGL, DoH only, uniform fingerprint.
+- Mullvad-style security levels (`standard`, `safer`, `safest`) instead of a long list of toggles. The default is `safest` (no JavaScript); see [docs/CONFIG.md](docs/CONFIG.md#security-levels).
 - No telemetry, ever. There is no config option for it because there is no code for it.
 - Memory-safe shell and network layer in Rust.
 - Verifiable: reproducible builds and signed releases (planned).
@@ -30,7 +31,7 @@ Dawdle takes its inspiration from [Mullvad Browser](https://mullvad.net/browser)
 - **No user tuning that splits the crowd.** Settings that change the fingerprint are discouraged and flagged as loosening.
 - **Pair it with a VPN or Tor.** The browser hides the fingerprint; hiding the IP address is the network's job.
 
-Dawdle is an independent project, not affiliated with or endorsed by Mullvad VPN or the Tor Project. Unlike Mullvad Browser, which is built on Firefox ESR, Dawdle is written in Rust and plans to embed Servo. That means it cannot share Mullvad Browser's crowd of identical users, and it lacks Gecko's sandboxing and years of hardening (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)).
+Dawdle is an independent project, not affiliated with or endorsed by Mullvad VPN or the Tor Project. Unlike Mullvad Browser, which is built on Firefox ESR, Dawdle is written in Rust and embeds Servo (decided by the owner; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#decisions)). That means it cannot share Mullvad Browser's crowd of identical users, and it lacks Gecko's sandboxing and years of hardening (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)).
 
 Configuration: [docs/CONFIG.md](docs/CONFIG.md).
 

@@ -69,6 +69,9 @@ pub struct NetworkProfile {
     pub accept_encoding: ProfileValue<String>,
     pub accept: ProfileValue<AcceptTable>,
     pub upgrade_insecure_requests: ProfileValue<bool>,
+    /// `Sec-Fetch-Dest/Mode/Site/User`, with values fixed by the request type
+    /// and initiator (Fetch Metadata), as every current browser sends them.
+    pub sec_fetch: ProfileValue<bool>,
     pub dnt: ProfileValue<()>,
     pub sec_gpc: ProfileValue<()>,
     pub sec_ch_ua: ProfileValue<()>,
@@ -406,6 +409,7 @@ impl FingerprintProfile {
                     },
                 ),
                 upgrade_insecure_requests: uniform(m, true),
+                sec_fetch: uniform(m, true),
                 dnt: ProfileValue::Absent,
                 sec_gpc: ProfileValue::Absent,
                 sec_ch_ua: ProfileValue::Absent,
