@@ -9,19 +9,31 @@ mod tab;
 
 pub use tab::{Browser, Tab};
 
+/// Entry points for the cargo-fuzz targets; not a stable API.
+#[doc(hidden)]
+pub mod fuzzing {
+    pub use crate::dns::{build_query, parse_response};
+}
+
 use dawdle_core::{Dns, PrivacyPolicy, Proxy};
 use dawdle_filter::{AllowList, Decision, Filter, RequestType};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::Url;
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Identical for every user so it carries no information (same approach as Tor Browser).
 pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
 const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.5";
+/// Navigation `Accept`, normative in docs/FINGERPRINTING.md section 2.3.
+const ACCEPT_NAVIGATION: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 const MAX_REDIRECTS: usize = 10;
 const MAX_DNS_RESPONSE: usize = 64 * 1024;
+/// Long TTLs are cut so a resolver cannot pin an answer (or a tracking IP) for long.
+const DNS_CACHE_MAX_TTL: u32 = 300;
+const DNS_CACHE_MAX_ENTRIES: usize = 512;
 pub const DEFAULT_MAX_BODY: usize = 10 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -65,10 +77,39 @@ impl From<dns::DnsError> for Error {
     }
 }
 
+/// In memory only; lives exactly as long as its `Fetcher`.
+#[derive(Default)]
+struct DnsCache(HashMap<String, (Vec<IpAddr>, Instant)>);
+
+impl DnsCache {
+    fn get(&self, host: &str, now: Instant) -> Option<Vec<IpAddr>> {
+        let (ips, expires) = self.0.get(host)?;
+        (now < *expires).then(|| ips.clone())
+    }
+
+    fn insert(&mut self, host: &str, ips: Vec<IpAddr>, ttl: u32, now: Instant) {
+        let ttl = ttl.min(DNS_CACHE_MAX_TTL);
+        if ttl == 0 {
+            return;
+        }
+        if self.0.len() >= DNS_CACHE_MAX_ENTRIES && !self.0.contains_key(host) {
+            self.0.retain(|_, (_, expires)| *expires > now);
+            let soonest = self.0.iter().min_by_key(|(_, (_, e))| *e);
+            if let (true, Some((k, _))) = (self.0.len() >= DNS_CACHE_MAX_ENTRIES, soonest) {
+                let k = k.clone();
+                self.0.remove(&k);
+            }
+        }
+        let expires = now + Duration::from_secs(ttl.into());
+        self.0.insert(host.to_owned(), (ips, expires));
+    }
+}
+
 #[derive(Clone)]
 struct DohResolver {
     client: reqwest::Client,
     url: Url,
+    cache: Arc<Mutex<DnsCache>>,
 }
 
 impl DohResolver {
@@ -103,10 +144,11 @@ impl DohResolver {
         Ok(Self {
             client: builder.build()?,
             url,
+            cache: Arc::default(),
         })
     }
 
-    async fn query(&self, name: &str, qtype: u16) -> Result<Vec<IpAddr>, Error> {
+    async fn query(&self, name: &str, qtype: u16) -> Result<(Vec<IpAddr>, u32), Error> {
         let query = dns::build_query(name, qtype)?;
         let mut resp = self
             .client
@@ -132,16 +174,29 @@ impl Resolve for DohResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let this = self.clone();
         Box::pin(async move {
-            let host = name.as_str();
+            let host = name.as_str().to_ascii_lowercase();
+            let cached = this.cache.lock().unwrap().get(&host, Instant::now());
+            if let Some(ips) = cached {
+                let addrs: Addrs = Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
+                return Ok(addrs);
+            }
             let (v4, v6) = tokio::join!(
-                this.query(host, dns::TYPE_A),
-                this.query(host, dns::TYPE_AAAA)
+                this.query(&host, dns::TYPE_A),
+                this.query(&host, dns::TYPE_AAAA)
             );
+            // Only cache when both lookups succeeded, so a transient failure is not pinned.
+            let complete = v4.is_ok() && v6.is_ok();
             let mut ips = Vec::new();
+            let mut ttl = u32::MAX;
             let mut first_err = None;
             for r in [v4, v6] {
                 match r {
-                    Ok(v) => ips.extend(v),
+                    Ok((v, t)) => {
+                        if !v.is_empty() {
+                            ttl = ttl.min(t);
+                        }
+                        ips.extend(v);
+                    }
                     Err(e) => first_err = first_err.or(Some(e)),
                 }
             }
@@ -149,6 +204,10 @@ impl Resolve for DohResolver {
                 let err =
                     first_err.unwrap_or_else(|| Error::Dns(format!("no addresses for {host}")));
                 return Err(Box::new(err) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            if complete {
+                let mut cache = this.cache.lock().unwrap();
+                cache.insert(&host, ips.clone(), ttl, Instant::now());
             }
             let addrs: Addrs = Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)));
             Ok(addrs)
@@ -287,7 +346,13 @@ impl Fetcher {
             return Err(Error::Policy(format!("blocked by filter: {reason}")));
         }
 
-        let mut resp = self.client.get(parsed).send().await?;
+        let mut resp = self
+            .client
+            .get(parsed)
+            .header(reqwest::header::ACCEPT, ACCEPT_NAVIGATION)
+            .header(reqwest::header::UPGRADE_INSECURE_REQUESTS, "1")
+            .send()
+            .await?;
         let status = resp.status().as_u16();
         let final_url = resp.url().to_string();
         let content_type = resp
@@ -365,6 +430,70 @@ mod tests {
             format!("{err:?}").contains("redirect blocked by filter"),
             "{err:?}"
         );
+    }
+
+    /// Header order is observable on the wire; this pins it so changes are deliberate.
+    #[tokio::test]
+    async fn navigation_headers_are_fixed_in_value_and_order() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            let _ = s.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let p = PrivacyPolicy {
+            https_only: false,
+            ..Default::default()
+        };
+        let url = format!("http://127.0.0.1:{port}/");
+        Fetcher::new(&p).unwrap().fetch(&url).await.unwrap();
+        let raw = server.join().unwrap();
+        let headers: Vec<&str> = raw.lines().skip(1).take_while(|l| !l.is_empty()).collect();
+        assert_eq!(
+            headers,
+            [
+                format!("accept: {ACCEPT_NAVIGATION}").as_str(),
+                "upgrade-insecure-requests: 1",
+                format!("user-agent: {USER_AGENT}").as_str(),
+                format!("accept-language: {ACCEPT_LANGUAGE}").as_str(),
+                format!("host: 127.0.0.1:{port}").as_str(),
+            ]
+        );
+    }
+
+    #[test]
+    fn dns_cache_honors_ttl_and_cap() {
+        let t0 = Instant::now();
+        let ip = vec![IpAddr::from([1, 2, 3, 4])];
+        let mut c = DnsCache::default();
+        c.insert("a.example", ip.clone(), 30, t0);
+        assert_eq!(
+            c.get("a.example", t0 + Duration::from_secs(29)),
+            Some(ip.clone())
+        );
+        assert_eq!(c.get("a.example", t0 + Duration::from_secs(30)), None);
+        c.insert("zero.example", ip.clone(), 0, t0);
+        assert_eq!(c.get("zero.example", t0), None);
+        c.insert("long.example", ip.clone(), 86_400, t0);
+        let cap = Duration::from_secs(DNS_CACHE_MAX_TTL.into());
+        assert_eq!(c.get("long.example", t0 + cap), None);
+    }
+
+    #[test]
+    fn dns_cache_size_is_capped() {
+        let t0 = Instant::now();
+        let mut c = DnsCache::default();
+        for i in 0..DNS_CACHE_MAX_ENTRIES + 50 {
+            let ttl = 1 + (i % 200) as u32;
+            c.insert(&format!("h{i}.example"), vec![], ttl, t0);
+        }
+        assert_eq!(c.0.len(), DNS_CACHE_MAX_ENTRIES);
+        let last = format!("h{}.example", DNS_CACHE_MAX_ENTRIES + 49);
+        assert!(c.get(&last, t0).is_some());
     }
 
     #[test]

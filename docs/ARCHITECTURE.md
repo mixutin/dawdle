@@ -34,12 +34,13 @@ dawdle-filter     request blocking (adblock-rs), enforced in dawdle-net
 
 - **HTTPS-only** is checked before any I/O and again on every redirect, so a redirect cannot downgrade to http.
 - **DoH, no fallback.** Names resolve through the policy's DoH server, reached via pinned bootstrap IPs so resolving the resolver needs no DNS. If DoH fails the fetch fails; it never uses the system resolver.
-- **Hand-rolled DNS codec** (`dns.rs`, ~100 lines) instead of a DNS crate, to keep the trusted surface small. It only builds A/AAAA queries and reads A/AAAA answers, is fully bounds-checked, and is tested against truncated and random input. Worth an independent review or fuzzing.
+- **Hand-rolled DNS codec** (`dns.rs`, ~100 lines) instead of a DNS crate, to keep the trusted surface small. It only builds A/AAAA queries and reads A/AAAA answers, is fully bounds-checked, and is covered by `proptest` property tests (hostile pointers, count/rdlength lies, random bytes) and caps responses at 64 addresses. Fuzz it with `cd crates/dawdle-net && cargo +nightly fuzz run parse_response` (or `build_query`); targets live in `crates/dawdle-net/fuzz/` (outside the workspace) and reach the codec via the `#[doc(hidden)] dawdle_net::fuzzing` module.
 - **Proxy:** `Direct` ignores `HTTP(S)_PROXY` env vars. `Socks5` uses `socks5h`, so the proxy resolves names and DoH is skipped (otherwise DNS would leak around the proxy). `Tor` returns `Unsupported` until implemented.
 - **Uniform headers:** fixed User-Agent and Accept-Language, no Referer. `Fetcher` stores no cookies.
 - **Per-tab isolation:** `Browser::open_tab()` returns a `Tab` with its own `reqwest::Client` (own connection pool and TLS session cache), its own DoH resolver instance, and its own `dawdle-storage` `Session`. Only the policy and `Filter` (immutable, `Arc`) are shared. Dropping a `Tab` closes its connections and destroys its cookie jars.
 - **Cookies + redirects:** `Tab` disables auto-redirect and follows `Location` itself (max 10 hops), re-checking https-only and the filter on every hop, sending `Cookie` from and storing `Set-Cookie` into the storage partition on every hop. `Tab::fetch` is a top-level navigation (each hop partitions by its own site); `Tab::fetch_subresource(top, url, kind)` passes the page as source and the request type to the filter on every hop and uses the page's partition, so third-party rules apply.
-- Not done yet: DNS caching, ECH, certificate pinning. `Fetcher` (legacy, shared pool, no cookies) remains for the shell's `--fetch`.
+- **DNS cache:** in memory, one per resolver instance, so one per `Fetcher` and one per `Tab` (never shared across tabs). Honors answer TTLs capped at 300 s, never caches TTL 0, failures, or partial (A ok / AAAA failed) answers, and holds at most 512 hosts. Never written to disk.
+- Not done yet: ECH, certificate pinning. `Fetcher` (legacy, shared pool, no cookies) remains for the shell's `--fetch`.
 
 ## dawdle-filter notes
 

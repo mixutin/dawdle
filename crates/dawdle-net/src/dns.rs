@@ -9,6 +9,13 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 pub const TYPE_A: u16 = 1;
 pub const TYPE_AAAA: u16 = 28;
 
+/// Most addresses returned from one response; extra matching records are ignored.
+pub const MAX_ADDRS: usize = 64;
+/// Smallest possible question entry: root name (1) + qtype + qclass.
+const MIN_QUESTION: usize = 5;
+/// Smallest possible resource record: root name (1) + type, class, ttl, rdlength.
+const MIN_RECORD: usize = 11;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DnsError {
     BadName(String),
@@ -33,7 +40,7 @@ impl std::error::Error for DnsError {}
 /// Build a recursive query. The ID is 0, as RFC 8484 recommends for cacheability.
 pub fn build_query(name: &str, qtype: u16) -> Result<Vec<u8>, DnsError> {
     let host = name.strip_suffix('.').unwrap_or(name);
-    if host.is_empty() || host.len() > 253 || !host.is_ascii() {
+    if host.is_empty() || host.len() > 253 || !host.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(DnsError::BadName(name.into()));
     }
     let mut out = Vec::with_capacity(host.len() + 18);
@@ -74,8 +81,8 @@ fn skip_name(buf: &[u8], mut pos: usize) -> Result<usize, DnsError> {
     }
 }
 
-/// Extract the addresses of `qtype` (A or AAAA) from a response.
-pub fn parse_response(buf: &[u8], qtype: u16) -> Result<Vec<IpAddr>, DnsError> {
+/// Extract the addresses of `qtype` (A or AAAA) from a response, plus their smallest TTL in seconds.
+pub fn parse_response(buf: &[u8], qtype: u16) -> Result<(Vec<IpAddr>, u32), DnsError> {
     if buf.len() < 12 {
         return Err(DnsError::Truncated);
     }
@@ -89,6 +96,13 @@ pub fn parse_response(buf: &[u8], qtype: u16) -> Result<Vec<IpAddr>, DnsError> {
     let qd = u16_at(buf, 4)?;
     let an = u16_at(buf, 6)?;
 
+    // Fail fast when the header claims more entries than can fit in the message,
+    // so a tiny packet cannot make us loop over a huge count.
+    let claimed = usize::from(qd) * MIN_QUESTION + usize::from(an) * MIN_RECORD;
+    if claimed > buf.len() - 12 {
+        return Err(DnsError::Truncated);
+    }
+
     let mut pos = 12;
     for _ in 0..qd {
         pos = skip_name(buf, pos)? + 4;
@@ -98,28 +112,36 @@ pub fn parse_response(buf: &[u8], qtype: u16) -> Result<Vec<IpAddr>, DnsError> {
     }
 
     let mut addrs = Vec::new();
+    let mut ttl = u32::MAX;
     for _ in 0..an {
         pos = skip_name(buf, pos)?;
         let rtype = u16_at(buf, pos)?;
+        let rttl = u32::from(u16_at(buf, pos + 4)?) << 16 | u32::from(u16_at(buf, pos + 6)?);
         let rdlen = u16_at(buf, pos + 8)? as usize;
         let start = pos + 10;
         let rdata = buf.get(start..start + rdlen).ok_or(DnsError::Truncated)?;
+        if addrs.len() >= MAX_ADDRS {
+            break;
+        }
         match (rtype == qtype, rtype, rdlen) {
             (true, TYPE_A, 4) => {
                 addrs.push(IpAddr::V4(Ipv4Addr::new(
                     rdata[0], rdata[1], rdata[2], rdata[3],
                 )));
+                ttl = ttl.min(rttl);
             }
             (true, TYPE_AAAA, 16) => {
                 let mut o = [0u8; 16];
                 o.copy_from_slice(rdata);
                 addrs.push(IpAddr::V6(Ipv6Addr::from(o)));
+                ttl = ttl.min(rttl);
             }
             _ => {}
         }
         pos = start + rdlen;
     }
-    Ok(addrs)
+    let ttl = if addrs.is_empty() { 0 } else { ttl };
+    Ok((addrs, ttl))
 }
 
 #[cfg(test)]
@@ -176,7 +198,7 @@ mod tests {
         let a = response(0, &[(TYPE_A, &[93, 184, 216, 34])]);
         assert_eq!(
             parse_response(&a, TYPE_A).unwrap(),
-            vec![IpAddr::from([93, 184, 216, 34])]
+            (vec![IpAddr::from([93, 184, 216, 34])], 60)
         );
         let aaaa = response(
             0,
@@ -185,7 +207,7 @@ mod tests {
                 &[0x26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             )],
         );
-        assert_eq!(parse_response(&aaaa, TYPE_AAAA).unwrap().len(), 1);
+        assert_eq!(parse_response(&aaaa, TYPE_AAAA).unwrap().0.len(), 1);
     }
 
     #[test]
@@ -193,9 +215,9 @@ mod tests {
         let r = response(0, &[(5, &[0xC0, 0x0C]), (TYPE_A, &[1, 2, 3, 4])]);
         assert_eq!(
             parse_response(&r, TYPE_A).unwrap(),
-            vec![IpAddr::from([1, 2, 3, 4])]
+            (vec![IpAddr::from([1, 2, 3, 4])], 60)
         );
-        assert!(parse_response(&r, TYPE_AAAA).unwrap().is_empty());
+        assert_eq!(parse_response(&r, TYPE_AAAA).unwrap(), (vec![], 0));
     }
 
     #[test]
@@ -226,3 +248,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod proptests;
