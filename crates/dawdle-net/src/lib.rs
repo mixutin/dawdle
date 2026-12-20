@@ -5,7 +5,9 @@
 //! ambient proxy settings, and a uniform request fingerprint.
 
 mod dns;
+mod headers;
 mod tab;
+mod tls;
 
 pub use tab::{Browser, Tab};
 
@@ -16,7 +18,7 @@ pub mod fuzzing {
 }
 
 use dawdle_core::{Dns, PrivacyPolicy, Proxy};
-use dawdle_filter::{AllowList, Decision, Filter, RequestType};
+use dawdle_filter::{AllowList, Filter};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::Url;
 use std::collections::HashMap;
@@ -24,11 +26,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Identical for every user so it carries no information (same approach as Tor Browser).
-pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0";
-const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.5";
-/// Navigation `Accept`, normative in docs/FINGERPRINTING.md section 2.3.
-const ACCEPT_NAVIGATION: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+/// Identical for every user so it carries no information (same approach as Tor
+/// Browser). Defined in `dawdle_core::fingerprint`; re-exported for callers.
+pub use dawdle_core::fingerprint::USER_AGENT;
 const MAX_REDIRECTS: usize = 10;
 const MAX_DNS_RESPONSE: usize = 64 * 1024;
 /// Long TTLs are cut so a resolver cannot pin an answer (or a tracking IP) for long.
@@ -133,7 +133,7 @@ impl DohResolver {
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
-            .min_tls_version(reqwest::tls::Version::TLS_1_2);
+            .tls_backend_preconfigured(tls::client_config()?);
         if host.parse::<IpAddr>().is_err() {
             let addrs: Vec<SocketAddr> = bootstrap
                 .iter()
@@ -222,19 +222,14 @@ fn build_client(
     redirect: Option<reqwest::redirect::Policy>,
     resolver: Option<Arc<DohResolver>>,
 ) -> Result<reqwest::Client, Error> {
-    let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::ACCEPT_LANGUAGE,
-        reqwest::header::HeaderValue::from_static(ACCEPT_LANGUAGE),
-    );
-    let mut builder = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .default_headers(headers)
+    // No client-wide UA or default headers: every request carries the full,
+    // ordered set from `headers::RequestHeaders`, so the order is ours.
+    let mut builder = tls::h2_settings(reqwest::Client::builder())
         .referer(false)
         .https_only(policy.https_only)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
-        .min_tls_version(reqwest::tls::Version::TLS_1_2)
+        .tls_backend_preconfigured(tls::client_config()?)
         .redirect(redirect.unwrap_or_else(reqwest::redirect::Policy::none));
 
     // Direct: ignore HTTP(S)_PROXY and friends so nothing routes implicitly.
@@ -288,11 +283,12 @@ pub struct Fetched {
     pub body: Vec<u8>,
 }
 
+/// A single-tab convenience wrapper around [`Browser`] and [`Tab`]: one
+/// isolated client and one ephemeral cookie session, destroyed on drop.
+/// Navigations and every redirect hop go through the same policy, filter and
+/// header code as any other tab.
 pub struct Fetcher {
-    client: reqwest::Client,
-    filter: Arc<Filter>,
-    https_only: bool,
-    max_body: usize,
+    tab: Tab,
 }
 
 impl Fetcher {
@@ -303,71 +299,22 @@ impl Fetcher {
 
     /// Every navigation and redirect hop is checked against `filter` before it is sent.
     pub fn with_filter(policy: &PrivacyPolicy, filter: Filter) -> Result<Self, Error> {
-        policy.validate().map_err(Error::Policy)?;
-        let filter = Arc::new(filter);
-        let redirect_filter = filter.clone();
-        let https_only = policy.https_only;
-        let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
-            if https_only && attempt.url().scheme() != "https" {
-                attempt.error("redirect to a non-https URL blocked by policy")
-            } else if attempt.previous().len() >= MAX_REDIRECTS {
-                attempt.error("too many redirects")
-            } else if let Decision::Block { reason } =
-                redirect_filter.check(attempt.url().as_str(), None, RequestType::Document)
-            {
-                attempt.error(format!("redirect blocked by filter: {reason}"))
-            } else {
-                attempt.follow()
-            }
-        });
-
-        let client = build_client(policy, Some(redirect_policy), None)?;
-        Ok(Self {
-            client,
-            filter,
-            https_only,
-            max_body: DEFAULT_MAX_BODY,
-        })
+        let tab = Browser::with_filter(policy, filter)?.open_tab()?;
+        Ok(Self { tab })
     }
 
     pub fn with_max_body(mut self, bytes: usize) -> Self {
-        self.max_body = bytes;
+        self.tab.set_max_body(bytes);
         self
     }
 
     pub async fn fetch(&self, url: &str) -> Result<Fetched, Error> {
-        let parsed = Url::parse(url).map_err(|e| Error::Config(format!("URL: {e}")))?;
-        match parsed.scheme() {
-            "https" => {}
-            "http" if !self.https_only => {}
-            other => return Err(Error::Policy(format!("scheme '{other}' is not allowed"))),
-        }
-        if let Decision::Block { reason } = self.filter.check(url, None, RequestType::Document) {
-            return Err(Error::Policy(format!("blocked by filter: {reason}")));
-        }
+        self.tab.fetch(url).await
+    }
 
-        let mut resp = self
-            .client
-            .get(parsed)
-            .header(reqwest::header::ACCEPT, ACCEPT_NAVIGATION)
-            .header(reqwest::header::UPGRADE_INSECURE_REQUESTS, "1")
-            .send()
-            .await?;
-        let status = resp.status().as_u16();
-        let final_url = resp.url().to_string();
-        let content_type = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-
-        let body = read_body(&mut resp, self.max_body).await?;
-        Ok(Fetched {
-            final_url,
-            status,
-            content_type,
-            body,
-        })
+    /// The tab behind this fetcher, for subresource requests.
+    pub fn tab(&self) -> &Tab {
+        &self.tab
     }
 }
 
@@ -453,13 +400,15 @@ mod tests {
         Fetcher::new(&p).unwrap().fetch(&url).await.unwrap();
         let raw = server.join().unwrap();
         let headers: Vec<&str> = raw.lines().skip(1).take_while(|l| !l.is_empty()).collect();
+        use dawdle_core::fingerprint as fp;
         assert_eq!(
             headers,
             [
-                format!("accept: {ACCEPT_NAVIGATION}").as_str(),
+                format!("user-agent: {}", fp::USER_AGENT).as_str(),
+                format!("accept: {}", fp::ACCEPT_NAVIGATION).as_str(),
+                format!("accept-language: {}", fp::ACCEPT_LANGUAGE).as_str(),
+                format!("accept-encoding: {}", fp::ACCEPT_ENCODING).as_str(),
                 "upgrade-insecure-requests: 1",
-                format!("user-agent: {USER_AGENT}").as_str(),
-                format!("accept-language: {ACCEPT_LANGUAGE}").as_str(),
                 format!("host: 127.0.0.1:{port}").as_str(),
             ]
         );

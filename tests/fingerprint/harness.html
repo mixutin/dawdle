@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Dawdle fingerprint consistency harness</title>
+<!--
+  Board task te3bae9. Compares what a page can observe against the
+  FingerprintProfile from `dawdle --print-profile`. No network requests, no
+  third-party code. Two parts:
+    1. CSS checks: work with JavaScript off (Dawdle's default). Each row turns
+       green when the media query matches the profile's value, red otherwise.
+    2. Script checks: run only when JavaScript is on. They load ./profile.json
+       (or JSON pasted into the box) and compare navigator, screen, Intl,
+       timers and fonts against it.
+  HTTP headers are pinned by dawdle-net's own tests (headers.rs, tls.rs).
+  Usage: dawdle --print-profile > tests/fingerprint/profile.json, then serve
+  the folder locally (e.g. python3 -m http.server -d tests/fingerprint).
+-->
+<style>
+  body { font: 14px/1.4 sans-serif; margin: 2em; max-width: 60em; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 2em; }
+  td, th { border: 1px solid #999; padding: .25em .5em; text-align: left; vertical-align: top; }
+  .css td.r { background: #f4b4b4; }
+  .pass { background: #b9e6b9; }
+  .fail { background: #f4b4b4; }
+  .skip { background: #eee; }
+  code { font-size: 12px; }
+  textarea { width: 100%; height: 6em; }
+
+  /* Each check: red by default, green when the expected query matches. */
+  @media (prefers-color-scheme: light) { #mq-scheme { background: #b9e6b9 !important; } }
+  @media (prefers-reduced-motion: no-preference) { #mq-motion { background: #b9e6b9 !important; } }
+  @media (prefers-contrast: no-preference) { #mq-contrast { background: #b9e6b9 !important; } }
+  @media (forced-colors: none) { #mq-forced { background: #b9e6b9 !important; } }
+  @media (inverted-colors: none) { #mq-inverted { background: #b9e6b9 !important; } }
+  @media (resolution: 1dppx) { #mq-dppx { background: #b9e6b9 !important; } }
+  @media (color: 8) { #mq-color { background: #b9e6b9 !important; } }
+  @media (color-gamut: srgb) and (not (color-gamut: p3)) { #mq-gamut { background: #b9e6b9 !important; } }
+  @media (dynamic-range: standard) and (not (dynamic-range: high)) { #mq-range { background: #b9e6b9 !important; } }
+  @media (hover: hover) and (any-hover: hover) { #mq-hover { background: #b9e6b9 !important; } }
+  @media (pointer: fine) and (any-pointer: fine) { #mq-pointer { background: #b9e6b9 !important; } }
+  @media (display-mode: browser) { #mq-display { background: #b9e6b9 !important; } }
+  @media (scripting: none) { #mq-scripting { background: #b9e6b9 !important; } }
+  @media (update: fast) { #mq-update { background: #b9e6b9 !important; } }
+  /* Viewport is a letterbox bucket: width a multiple of 200, height of 100. */
+  @media (width: 400px), (width: 600px), (width: 800px), (width: 1000px), (width: 1200px),
+         (width: 1400px), (width: 1600px), (width: 1800px), (width: 2000px) {
+    #mq-width { background: #b9e6b9 !important; }
+  }
+  @media (height: 300px), (height: 400px), (height: 500px), (height: 600px), (height: 700px),
+         (height: 800px), (height: 900px), (height: 1000px), (height: 1100px), (height: 1200px) {
+    #mq-height { background: #b9e6b9 !important; }
+  }
+  @media (device-width: 400px), (device-width: 600px), (device-width: 800px), (device-width: 1000px),
+         (device-width: 1200px), (device-width: 1400px), (device-width: 1600px), (device-width: 1800px),
+         (device-width: 2000px) {
+    #mq-devwidth { background: #b9e6b9 !important; }
+  }
+</style>
+</head>
+<body>
+<h1>Dawdle fingerprint consistency harness</h1>
+<p>Green: matches the uniform profile. Red: differs. Grey: not checked. Values come from <code>dawdle --print-profile</code>; see <code>docs/FINGERPRINTING.md</code>.</p>
+
+<h2>1. CSS (works without JavaScript)</h2>
+<table class="css">
+  <tr><th>Query</th><th>Expected</th></tr>
+  <tr><td class="r" id="mq-scheme">prefers-color-scheme</td><td>light</td></tr>
+  <tr><td class="r" id="mq-motion">prefers-reduced-motion</td><td>no-preference</td></tr>
+  <tr><td class="r" id="mq-contrast">prefers-contrast</td><td>no-preference</td></tr>
+  <tr><td class="r" id="mq-forced">forced-colors</td><td>none</td></tr>
+  <tr><td class="r" id="mq-inverted">inverted-colors</td><td>none</td></tr>
+  <tr><td class="r" id="mq-dppx">resolution</td><td>1dppx</td></tr>
+  <tr><td class="r" id="mq-color">color</td><td>8 bits per channel</td></tr>
+  <tr><td class="r" id="mq-gamut">color-gamut</td><td>srgb only</td></tr>
+  <tr><td class="r" id="mq-range">dynamic-range</td><td>standard only</td></tr>
+  <tr><td class="r" id="mq-hover">hover / any-hover</td><td>hover</td></tr>
+  <tr><td class="r" id="mq-pointer">pointer / any-pointer</td><td>fine</td></tr>
+  <tr><td class="r" id="mq-display">display-mode</td><td>browser</td></tr>
+  <tr><td class="r" id="mq-scripting">scripting</td><td>none (JS off, the default)</td></tr>
+  <tr><td class="r" id="mq-update">update</td><td>fast</td></tr>
+  <tr><td class="r" id="mq-width">width</td><td>multiple of 200 px, 400&ndash;2000</td></tr>
+  <tr><td class="r" id="mq-height">height</td><td>multiple of 100 px, 300&ndash;1200</td></tr>
+  <tr><td class="r" id="mq-devwidth">device-width</td><td>equals letterboxed width</td></tr>
+</table>
+
+<h2>2. Script checks</h2>
+<noscript><p>JavaScript is off, so only the CSS checks above ran. This is the expected default.</p></noscript>
+<div id="js" hidden>
+  <p>Profile source: <span id="src">loading ./profile.json&hellip;</span></p>
+  <details><summary>Paste a profile instead</summary>
+    <textarea id="paste" placeholder="output of dawdle --print-profile"></textarea>
+    <button id="run">Run with pasted profile</button>
+  </details>
+  <table><thead><tr><th>Check</th><th>Expected</th><th>Observed</th></tr></thead><tbody id="out"></tbody></table>
+</div>
+
+<script>
+"use strict";
+document.getElementById("js").hidden = false;
+
+// ProfileValue is {source: "uniform"|"randomized", value} | {source: "native"|"absent"}.
+const val = (pv) => pv && (pv.source === "uniform" || pv.source === "randomized") ? pv.value : undefined;
+const absent = (pv) => pv && pv.source === "absent";
+
+function row(name, expected, observed, ok) {
+  const tr = document.createElement("tr");
+  for (const t of [name, JSON.stringify(expected), JSON.stringify(observed)]) {
+    const td = document.createElement("td");
+    td.textContent = t === undefined ? "(n/a)" : t;
+    tr.appendChild(td);
+  }
+  tr.className = ok === null ? "skip" : ok ? "pass" : "fail";
+  document.getElementById("out").appendChild(tr);
+}
+
+function eq(name, pv, observed) {
+  if (absent(pv)) return row(name, "absent", observed, observed === undefined || observed === null);
+  const v = val(pv);
+  if (v === undefined) return row(name, "native", observed, null);
+  row(name, v, observed, JSON.stringify(v) === JSON.stringify(observed));
+}
+
+// Smallest observed step of performance.now(), in ms.
+function timerResolution() {
+  let min = Infinity, last = performance.now();
+  for (let i = 0; i < 200000 && min > 0.001; i++) {
+    const t = performance.now();
+    if (t !== last) { min = Math.min(min, t - last); last = t; }
+  }
+  return Math.round(min * 1000) / 1000;
+}
+
+// Fonts that are common on desktop systems but not in the bundled set
+// (docs/FONTS.md). With bundled-only fonts none of them may be detected.
+const SYSTEM_FONTS = ["Calibri", "Cambria", "Segoe UI", "Tahoma", "Verdana", "Georgia",
+  "Helvetica Neue", "San Francisco", "Menlo", "Ubuntu", "DejaVu Sans", "Liberation Sans",
+  "Comic Sans MS", "Impact", "Consolas"];
+function detectedFonts() {
+  const c = document.createElement("canvas").getContext("2d");
+  const text = "mmmmmmmmmmlli1WQ@#";
+  const width = (f) => { c.font = "72px " + f; return c.measureText(text).width; };
+  const base = ["monospace", "serif", "sans-serif"].map(width);
+  return SYSTEM_FONTS.filter((f) =>
+    ["monospace", "serif", "sans-serif"].some((g, i) => width(`"${f}", ${g}`) !== base[i]));
+}
+
+function run(p, source) {
+  document.getElementById("src").textContent = source;
+  document.getElementById("out").textContent = "";
+  const n = p.navigator, net = p.network, s = p.screen, l = p.locale, t = p.timers;
+
+  eq("navigator.userAgent = HTTP User-Agent", net.user_agent, navigator.userAgent);
+  eq("navigator.language", n.language, navigator.language);
+  eq("navigator.languages", n.languages, Array.from(navigator.languages || []));
+  eq("navigator.platform", n.platform, navigator.platform);
+  eq("navigator.oscpu", n.oscpu, navigator.oscpu);
+  eq("navigator.hardwareConcurrency", n.hardware_concurrency, navigator.hardwareConcurrency);
+  eq("navigator.deviceMemory", n.device_memory, navigator.deviceMemory);
+  eq("navigator.userAgentData", n.user_agent_data, navigator.userAgentData);
+  eq("navigator.webdriver", n.webdriver, navigator.webdriver);
+  eq("navigator.maxTouchPoints", n.max_touch_points, navigator.maxTouchPoints);
+  eq("navigator.pdfViewerEnabled", n.pdf_viewer_enabled, navigator.pdfViewerEnabled);
+  eq("navigator.plugins (names)", n.plugins, Array.from(navigator.plugins || [], (x) => x.name));
+  eq("navigator.getBattery", n.battery, navigator.getBattery);
+  eq("navigator.connection", n.connection, navigator.connection);
+  eq("navigator.keyboard", n.keyboard, navigator.keyboard);
+
+  eq("Intl time zone", l.time_zone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  eq("Intl locale", l.intl_locale, Intl.DateTimeFormat().resolvedOptions().locale);
+  eq("Intl hour12 (en-US default)", l.hour12, new Intl.DateTimeFormat(undefined, {hour: "numeric"}).resolvedOptions().hour12);
+  eq("Date#getTimezoneOffset is UTC", val(l.time_zone) === "UTC" ? {source: "uniform", value: 0} : l.time_zone,
+     new Date(2026, 0, 1).getTimezoneOffset());
+
+  eq("devicePixelRatio", s.device_pixel_ratio, window.devicePixelRatio);
+  eq("screen.colorDepth", s.color_depth, screen.colorDepth);
+  eq("screen.pixelDepth", s.pixel_depth, screen.pixelDepth);
+  eq("screenX/Y", s.screen_position, {x: window.screenX, y: window.screenY});
+  const lb = val(s.letterbox);
+  if (lb) {
+    const okW = innerWidth % lb.step_width_px === 0, okH = innerHeight % lb.step_height_px === 0;
+    row("innerWidth x innerHeight on letterbox steps", `${lb.step_width_px}n x ${lb.step_height_px}n`,
+        `${innerWidth} x ${innerHeight}`, okW && okH);
+  }
+  if (val(s.screen_size) === "letterboxed_window") {
+    row("screen.* = viewport", {w: innerWidth, h: innerHeight},
+        {w: screen.width, h: screen.height, availW: screen.availWidth, availH: screen.availHeight},
+        screen.width === innerWidth && screen.height === innerHeight &&
+        screen.availWidth === innerWidth && screen.availHeight === innerHeight);
+  }
+
+  const res = val(t.resolution_ms);
+  if (res !== undefined) {
+    const obs = timerResolution();
+    row("performance.now() resolution (ms)", `>= ${res}`, obs, obs >= res);
+  }
+  eq("SharedArrayBuffer", t.shared_array_buffer, typeof SharedArrayBuffer === "undefined" ? undefined : "present");
+  eq("performance.memory", t.performance_memory, performance.memory);
+
+  const fp = val(p.fonts.policy);
+  if (fp && fp.bundled_only) {
+    const found = detectedFonts();
+    row("system fonts visible (should be none)", [], found, found.length === 0);
+  }
+  eq("queryLocalFonts", p.fonts.query_local_fonts, window.queryLocalFonts);
+
+  const r = p.rendering, sf = p.surfaces;
+  eq("WebGL", r.webgl, document.createElement("canvas").getContext("webgl") ? "present" : undefined);
+  eq("WebGPU (navigator.gpu)", r.webgpu, navigator.gpu);
+  eq("WebRTC (RTCPeerConnection)", sf.webrtc, window.RTCPeerConnection);
+  eq("WebAssembly", sf.webassembly, typeof WebAssembly === "undefined" ? undefined : "present");
+  eq("speechSynthesis voices", sf.speech_voices,
+     window.speechSynthesis ? speechSynthesis.getVoices().map((v) => v.name) : undefined);
+}
+
+document.getElementById("run").onclick = () => {
+  try { run(JSON.parse(document.getElementById("paste").value), "pasted JSON"); }
+  catch (e) { document.getElementById("src").textContent = "could not parse pasted JSON: " + e; }
+};
+fetch("profile.json")
+  .then((r) => r.ok ? r.json() : Promise.reject(r.status))
+  .then((p) => run(p, "./profile.json"))
+  .catch((e) => { document.getElementById("src").textContent = "no ./profile.json (" + e + "); paste one below"; });
+</script>
+</body>
+</html>

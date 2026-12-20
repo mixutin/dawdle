@@ -14,7 +14,8 @@
 mod cookie;
 
 pub use cookie::{
-    CookieError, SameSite, MAX_ATTR_SIZE, MAX_COOKIES_PER_PARTITION, MAX_COOKIE_SIZE,
+    CookieError, SameSite, SameSiteContext, MAX_ATTR_SIZE, MAX_COOKIES_PER_PARTITION,
+    MAX_COOKIE_SIZE,
 };
 
 use cookie::{host_of, site_of, Jar};
@@ -197,36 +198,92 @@ impl PartitionJar {
         Some(site_of(&host_of(url)?) == self.top_site)
     }
 
+    /// The same-site context of a request to `url` in this partition.
+    ///
+    /// `initiators` are the sites that led to the request: the initiating
+    /// document (none for a navigation from the browser UI) followed by every
+    /// earlier hop of the redirect chain. The request is `SameSite` only if
+    /// `url` and all of them share this partition's top-level site. Otherwise a
+    /// top-level navigation is `LaxNavigation` (all our requests are GETs) and
+    /// anything else is `CrossSite`. Returns `None` for a URL without a host.
+    pub fn context_for(
+        &self,
+        url: &Url,
+        initiators: &[&Url],
+        top_level_navigation: bool,
+    ) -> Option<SameSiteContext> {
+        if !self.same_site(url)? {
+            return Some(SameSiteContext::CrossSite);
+        }
+        let all_same = initiators
+            .iter()
+            .all(|i| self.same_site(i).unwrap_or(false));
+        Some(if all_same {
+            SameSiteContext::SameSite
+        } else if top_level_navigation {
+            SameSiteContext::LaxNavigation
+        } else {
+            SameSiteContext::CrossSite
+        })
+    }
+
     /// Value for the `Cookie` request header, or `None`. Cross-site requests get
     /// nothing unless third-party cookies are enabled (and then only `SameSite=None`).
+    /// Treats the request as initiated by the top-level site; use
+    /// [`cookies_for_request_in`](Self::cookies_for_request_in) when the initiator is known.
     pub fn cookies_for_request(&self, url: &Url) -> Option<String> {
-        self.header(url, false, now())
+        let ctx = self.same_site(url)?.into();
+        self.header(url, ctx, false, now())
+    }
+
+    /// Like `cookies_for_request`, with an explicit same-site context.
+    pub fn cookies_for_request_in(&self, url: &Url, ctx: SameSiteContext) -> Option<String> {
+        self.header(url, ctx, false, now())
     }
 
     /// Like `document.cookie`: excludes `HttpOnly` cookies.
     pub fn cookies_for_script(&self, url: &Url) -> Option<String> {
-        self.header(url, true, now())
+        let ctx = self.same_site(url)?.into();
+        self.header(url, ctx, true, now())
     }
 
-    fn header(&self, url: &Url, script: bool, now: i64) -> Option<String> {
+    fn header(&self, url: &Url, ctx: SameSiteContext, script: bool, now: i64) -> Option<String> {
         let same = self.same_site(url)?;
         if !same && !self.third_party_cookies {
             return None;
         }
-        lock(&self.jar).header_for(url, same, script, now)
+        // A request to another site than the partition's is never more than cross-site.
+        let ctx = if same {
+            ctx
+        } else {
+            SameSiteContext::CrossSite
+        };
+        lock(&self.jar).header_for(url, ctx, script, now)
     }
 
     /// Store one `Set-Cookie` header received in a response from `url`.
     pub fn store_set_cookie(&self, url: &Url, header: &str) -> Result<(), CookieError> {
-        self.store(url, header, now())
+        let same = self.same_site(url).ok_or(CookieError::UnsupportedScheme)?;
+        self.store(url, header, same.into(), now())
     }
 
-    fn store(&self, url: &Url, header: &str, now: i64) -> Result<(), CookieError> {
+    fn store(
+        &self,
+        url: &Url,
+        header: &str,
+        ctx: SameSiteContext,
+        now: i64,
+    ) -> Result<(), CookieError> {
         let same = self.same_site(url).ok_or(CookieError::UnsupportedScheme)?;
         if !same && !self.third_party_cookies {
             return Err(CookieError::ThirdParty);
         }
-        lock(&self.jar).store(url, same, header, now)
+        let ctx = if same {
+            ctx
+        } else {
+            SameSiteContext::CrossSite
+        };
+        lock(&self.jar).store(url, ctx, header, now)
     }
 
     /// Store many `Set-Cookie` headers; returns how many were accepted.
@@ -238,6 +295,23 @@ impl PartitionJar {
         headers
             .into_iter()
             .filter(|h| self.store_set_cookie(url, h.as_ref()).is_ok())
+            .count()
+    }
+
+    /// Like `store_set_cookie_headers`, with an explicit same-site context.
+    pub fn store_set_cookie_headers_in<I, S>(
+        &self,
+        url: &Url,
+        ctx: SameSiteContext,
+        headers: I,
+    ) -> usize
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        headers
+            .into_iter()
+            .filter(|h| self.store(url, h.as_ref(), ctx, now()).is_ok())
             .count()
     }
 
@@ -406,9 +480,65 @@ mod tests {
         let s = m.open_session();
         let j = s.partition(&u("https://a.com/")).unwrap();
         let url = u("https://a.com/");
-        j.store(&url, "a=1; Max-Age=5", 1000).unwrap();
-        assert!(j.header(&url, false, 1004).is_some());
-        assert!(j.header(&url, false, 1005).is_none());
+        let ctx = SameSiteContext::SameSite;
+        j.store(&url, "a=1; Max-Age=5", ctx, 1000).unwrap();
+        assert!(j.header(&url, ctx, false, 1004).is_some());
+        assert!(j.header(&url, ctx, false, 1005).is_none());
+    }
+
+    #[test]
+    fn same_site_context_tracks_initiator_and_redirect_chain() {
+        let m = mgr(Storage::EphemeralPerTab, false);
+        let s = m.open_session();
+        let j = s.partition(&u("https://a.com/")).unwrap();
+        let page = u("https://a.com/page");
+        let sub = u("https://www.a.com/x");
+        let other = u("https://evil.example/");
+        let ctx = |url: &Url, init: &[&Url], nav: bool| j.context_for(url, init, nav).unwrap();
+        // Browser UI navigation and same-site links are same-site.
+        assert_eq!(ctx(&page, &[], true), SameSiteContext::SameSite);
+        assert_eq!(ctx(&page, &[&sub], true), SameSiteContext::SameSite);
+        // A link from another site, or a chain through one, is a Lax navigation.
+        assert_eq!(ctx(&page, &[&other], true), SameSiteContext::LaxNavigation);
+        assert_eq!(
+            ctx(&page, &[&page, &other], true),
+            SameSiteContext::LaxNavigation
+        );
+        // A same-site subresource reached through a cross-site hop is cross-site.
+        assert_eq!(ctx(&sub, &[&page], false), SameSiteContext::SameSite);
+        assert_eq!(
+            ctx(&sub, &[&page, &other], false),
+            SameSiteContext::CrossSite
+        );
+        assert_eq!(ctx(&other, &[&page], false), SameSiteContext::CrossSite);
+    }
+
+    #[test]
+    fn samesite_cookies_follow_context() {
+        let m = mgr(Storage::EphemeralPerTab, false);
+        let s = m.open_session();
+        let j = s.partition(&u("https://a.com/")).unwrap();
+        let url = u("https://a.com/");
+        j.store_set_cookie(&url, "s=1; SameSite=Strict").unwrap();
+        j.store_set_cookie(&url, "l=1; SameSite=Lax").unwrap();
+        j.store_set_cookie(&url, "n=1; SameSite=None; Secure")
+            .unwrap();
+        let get = |ctx| j.cookies_for_request_in(&url, ctx);
+        assert_eq!(
+            get(SameSiteContext::SameSite).as_deref(),
+            Some("s=1; l=1; n=1")
+        );
+        assert_eq!(
+            get(SameSiteContext::LaxNavigation).as_deref(),
+            Some("l=1; n=1")
+        );
+        assert_eq!(get(SameSiteContext::CrossSite).as_deref(), Some("n=1"));
+
+        // Cross-site navigations may set Lax/Strict cookies; cross-site subresources may not.
+        let lax = SameSiteContext::LaxNavigation;
+        assert_eq!(j.store_set_cookie_headers_in(&url, lax, ["a=1"]), 1);
+        let cross = SameSiteContext::CrossSite;
+        assert_eq!(j.store_set_cookie_headers_in(&url, cross, ["b=1"]), 0);
     }
 
     #[test]

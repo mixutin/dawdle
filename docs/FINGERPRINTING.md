@@ -31,17 +31,21 @@ Proposed (not yet implemented) refinement: per-surface overrides in `PrivacyPoli
 
 | Item | Current behavior |
 |---|---|
+| Source of values | All header values come from `FingerprintProfile` (`dawdle-net/src/headers.rs`). |
 | User-Agent | Constant `Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0` (`USER_AGENT`). |
 | Accept-Language | Constant `en-US,en;q=0.5`. |
 | Referer | Never sent (`.referer(false)`). Policy `Referrer::None`; `SameOriginOnly` is not implemented in the fetcher. |
-| Cookies | No cookie store. |
+| Cookies | Ephemeral, partitioned per tab and top-level site (`dawdle-storage`). |
 | Proxy env vars | Ignored (`no_proxy`). |
 | Redirects | Re-checked for HTTPS on each hop, max 10. |
-| TLS | reqwest 0.13 with the `rustls` feature, `min_tls_version` TLS 1.2. ClientHello is whatever rustls emits. |
-| HTTP/2 | reqwest `http2` feature (hyper/h2 defaults). |
+| TLS | rustls 0.23 (aws-lc-rs) with pinned versions (1.3, 1.2), cipher suite order, group order and ALPN (`h2, http/1.1`); 0-RTT off; per-tab ticket store (`dawdle-net/src/tls.rs`). JA4 and JA3N are pinned by a test and recorded in [TLS_FINGERPRINT.md](TLS_FINGERPRINT.md). rustls shuffles extension order per connection and cannot be told not to. |
+| HTTP/2 | Pinned flow control: 128 KiB stream window, 12 MiB connection window, 16 KiB frames, adaptive window off. SETTINGS frame pinned by a test. |
 | DNS | DoH only, no system fallback. |
-| Navigation headers | `Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8` and `Upgrade-Insecure-Requests: 1`. HTTP/1.1 order is pinned by a test: accept, upgrade-insecure-requests, user-agent, accept-language, host (lowercase names; host last, unlike Firefox). |
-| Not done | Accept for non-navigation types (no subresource fetches yet), Accept-Encoding, Sec-Fetch-* (wait on t3bf3ba), Firefox-like H1 order/casing, H2 pseudo-header order (set by the h2 crate), TLS ClientHello shaping, H2 settings shaping, ECH, per-tab connection isolation. |
+| Accept | Per request type from the profile's `AcceptTable`: navigation/subdocument, image, script, style; font, media, xhr, websocket and other use `fetch`. `Upgrade-Insecure-Requests: 1` on navigations and subdocuments only. |
+| Accept-Encoding | `gzip, deflate, br`, and the client decodes all three. Body limits apply after decoding. |
+| Header order | HTTP/1.1 order is pinned by a test: user-agent, accept, accept-language, accept-encoding, [cookie], upgrade-insecure-requests, host. That is Firefox's order except that hyper puts `host` last and names are lowercase. |
+| Per-tab isolation | Own client, connection pool, TLS session cache, DoH resolver and DNS cache per tab. |
+| Not done | Sec-Fetch-* (wait on t3bf3ba), `Host` first and Title-Case names on H1, H2 pseudo-header order and HEADER_TABLE_SIZE (set by hyper/h2), fixed TLS extension order (rustls shuffles), ECH. |
 
 ### 2.2 The core problem: UA claims Firefox, the stack is not Firefox
 
@@ -118,6 +122,14 @@ Notation for "Provided by": **Shell** = achievable in `dawdle-shell`/`dawdle-cor
 | `colorDepth`, `pixelDepth` | `24` | n/a | Native. |
 | `window.visualViewport`, `matchMedia` width/height queries | Consistent with letterboxed size. | | |
 | Zoom | Zoom level changes `innerWidth` and DPR; either disable zoom-to-DPR coupling or accept that zoom is observable. | | |
+
+**Letterboxing design (implemented in `dawdle_core::letterbox`, board task tb2f7f3).** `letterbox::layout(window, zoom)` returns the CSS viewport the page sees and where to draw it inside the window:
+
+- The CSS viewport is rounded down to 200 x 100 CSS px steps and clamped to 400 x 300 ... 2000 x 1200. Larger windows get wider margins instead of new buckets. Smaller windows still report 400 x 300 and are drawn scaled down.
+- Zoom is snapped to a fixed list (50 ... 200 %) and applied *before* rounding, so `innerWidth` is always a bucket and `devicePixelRatio` stays 1. Zoom is visible only as which bucket the page lands in.
+- Margins are centered horizontally and placed at the bottom, so content does not move down when the window is resized.
+- New windows open at 1400 x 900 content px (`DEFAULT_WINDOW`), an exact bucket, so untouched windows share one value.
+- The shell must report `screen.*` = CSS viewport and `screenX/Y` = 0 (engine hooks, see 3.1 table). Margin color is the fixed light theme background.
 
 Breaks: pixel-perfect rendering on HiDPI (everything renders at DPR 1 and is upscaled, blurry text/images); users with large monitors see margins. Users on small windows get fewer size buckets, and a bucket count that is unique is a leak; document the bucket list.
 Provided by: **Both.** Shell sizes the window to buckets and draws margins; the engine must report the letterboxed size for screen and viewport and force DPR 1 for layout and media queries.
@@ -350,8 +362,12 @@ Breaks: text-to-speech web features. Provided by: **Engine** (or by not implemen
 
 - Each field is a `ProfileValue<T>`: `Uniform(T)` (fixed constant), `Native` (`Fingerprint::Off`, engine passes the real value), `Absent` (surface must not exist), or `Randomized(T)` (derived from `seed`, only where section 5 allows it: canvas/audio readback noise and per-origin device IDs).
 - The `webrtc`, `webgl`, `webgpu`, `webassembly`, and `device_apis` switches yield `Absent` when false in every mode. WebGPU is `Absent` unless mode is `Off`, since no uniform adapter is designed.
-- Constants (`USER_AGENT`, `ACCEPT_LANGUAGE`, ...) are `pub const` in the module so `dawdle-net` can import them later; `dawdle-net` is not changed yet.
+- Constants (`USER_AGENT`, `ACCEPT_LANGUAGE`, ...) are `pub const` in the module. `dawdle-net` builds every request header from `FingerprintProfile::from_policy` (board task t7edb1a).
 - Values marked `[verify]` in code are unmeasured proposals. The Accept values for non-navigation requests, WebGL strings, storage quota, and 12-hour clock are proposals not given in this document.
 - A golden JSON snapshot (`crates/dawdle-core/tests/golden/default_profile.json`) fails on any change; regenerate with `DAWDLE_UPDATE_GOLDEN=1 cargo test -p dawdle-core`.
 
 The engine adapter should consume this struct as its only source of fingerprint values.
+
+**Consistency harness (te3bae9):** `tests/fingerprint/harness.html` compares what a page observes against `dawdle --print-profile`. Its CSS part (media queries, letterbox-stepped viewport) works with JavaScript off. Its script part checks navigator, Intl/time zone, screen and DPR, timer resolution, absent APIs, and system-font visibility (by measuring text with common non-bundled fonts). HTTP headers and the TLS/H2 fingerprint are checked by `dawdle-net`'s tests. It makes no network requests. Engine-dependent rows can only pass once an engine with the hooks exists; until then, running it in other browsers shows what each surface leaks.
+
+Bundled fonts: see [FONTS.md](FONTS.md).
