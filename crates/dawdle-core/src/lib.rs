@@ -115,7 +115,70 @@ impl Default for PrivacyPolicy {
     }
 }
 
+/// Preset bundles of the settings that trade compatibility for attack surface,
+/// in the spirit of Tor Browser's and Mullvad Browser's security levels.
+/// Everything else (HTTPS-only, DoH, ephemeral storage, third-party blocking,
+/// uniform fingerprint, no referrer) is the same at every level, so the level
+/// is the only fingerprint-relevant choice and splits users into at most
+/// three groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecurityLevel {
+    /// JavaScript and WebAssembly on. Most compatible.
+    Standard,
+    /// JavaScript only on sites the user allows; no WebAssembly.
+    Safer,
+    /// No JavaScript or WebAssembly. Equals `PrivacyPolicy::default()`.
+    Safest,
+}
+
+impl SecurityLevel {
+    pub const ALL: [SecurityLevel; 3] = [Self::Standard, Self::Safer, Self::Safest];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.name() == s)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Safer => "safer",
+            Self::Safest => "safest",
+        }
+    }
+}
+
 impl PrivacyPolicy {
+    /// The policy for a security level. WebGL, WebGPU, WebRTC and device APIs
+    /// stay off at every level: no uniform version of them is designed yet
+    /// (docs/FINGERPRINTING.md 3.4, 3.9).
+    pub fn for_level(level: SecurityLevel) -> Self {
+        let mut p = Self::default();
+        match level {
+            SecurityLevel::Safest => {}
+            SecurityLevel::Safer => p.javascript = JavaScript::AllowList,
+            SecurityLevel::Standard => {
+                p.javascript = JavaScript::On;
+                p.webassembly = true;
+            }
+        }
+        p
+    }
+
+    /// The level whose settings this policy has, if any. Policies with
+    /// individually changed settings match no level.
+    pub fn security_level(&self) -> Option<SecurityLevel> {
+        SecurityLevel::ALL.into_iter().find(|l| {
+            let preset = Self::for_level(*l);
+            self.javascript == preset.javascript
+                && self.webassembly == preset.webassembly
+                && self.webgl == preset.webgl
+                && self.webgpu == preset.webgpu
+                && self.webrtc == preset.webrtc
+                && self.device_apis == preset.device_apis
+        })
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if let Dns::Doh {
             resolver,
@@ -154,6 +217,57 @@ mod tests {
         assert_eq!(p.storage, Storage::EphemeralPerTab);
         assert_eq!(p.referrer, Referrer::None);
         assert!(p.validate().is_ok());
+    }
+
+    #[test]
+    fn default_is_the_safest_level() {
+        assert_eq!(
+            PrivacyPolicy::for_level(SecurityLevel::Safest),
+            PrivacyPolicy::default()
+        );
+        assert_eq!(
+            PrivacyPolicy::default().security_level(),
+            Some(SecurityLevel::Safest)
+        );
+    }
+
+    #[test]
+    fn levels_round_trip_and_differ_only_in_surface_settings() {
+        for l in SecurityLevel::ALL {
+            let p = PrivacyPolicy::for_level(l);
+            assert_eq!(p.security_level(), Some(l));
+            assert_eq!(SecurityLevel::parse(l.name()), Some(l));
+            assert!(p.validate().is_ok());
+            // Network, storage and fingerprint settings never change with the level.
+            let d = PrivacyPolicy::default();
+            assert_eq!(
+                (
+                    p.https_only,
+                    &p.dns,
+                    &p.proxy,
+                    p.storage,
+                    p.fingerprint,
+                    p.referrer
+                ),
+                (
+                    d.https_only,
+                    &d.dns,
+                    &d.proxy,
+                    d.storage,
+                    d.fingerprint,
+                    d.referrer
+                )
+            );
+            assert!(!p.third_party_cookies && !p.third_party_requests);
+            assert!(!p.webgl && !p.webgpu && !p.webrtc && !p.device_apis);
+        }
+        let std = PrivacyPolicy::for_level(SecurityLevel::Standard);
+        assert_eq!(std.javascript, JavaScript::On);
+        let safer = PrivacyPolicy::for_level(SecurityLevel::Safer);
+        assert_eq!(safer.javascript, JavaScript::AllowList);
+        assert!(!safer.webassembly);
+        let custom = PrivacyPolicy { webgl: true, ..std };
+        assert_eq!(custom.security_level(), None);
     }
 
     #[test]
