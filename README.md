@@ -20,6 +20,18 @@ A privacy-first browser written in Rust. Take your time; nobody's watching.
 - Memory-safe shell and network layer in Rust.
 - Verifiable: reproducible builds and signed releases (planned).
 
+## Inspiration
+
+Dawdle takes its inspiration from [Mullvad Browser](https://mullvad.net/browser): the Tor Browser approach to privacy, without the Tor network. The ideas we follow:
+
+- **Everyone looks the same.** One uniform fingerprint for all users (fixed user agent, UTC, bundled fonts, letterboxed window sizes), instead of randomizing values per user.
+- **Nothing persists.** Every session behaves like private browsing; storage is ephemeral and isolated per tab and site.
+- **Blocking built in.** Tracker and third-party request blocking ship enabled, without extensions to install.
+- **No user tuning that splits the crowd.** Settings that change the fingerprint are discouraged and flagged as loosening.
+- **Pair it with a VPN or Tor.** The browser hides the fingerprint; hiding the IP address is the network's job.
+
+Dawdle is an independent project, not affiliated with or endorsed by Mullvad VPN or the Tor Project. Unlike Mullvad Browser, which is built on Firefox ESR, Dawdle is written in Rust and plans to embed Servo. That means it cannot share Mullvad Browser's crowd of identical users, and it lacks Gecko's sandboxing and years of hardening (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)).
+
 Configuration: [docs/CONFIG.md](docs/CONFIG.md).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/FINGERPRINTING.md](docs/FINGERPRINTING.md), [docs/TLS_FINGERPRINT.md](docs/TLS_FINGERPRINT.md), [docs/FONTS.md](docs/FONTS.md), and [docs/RELEASE.md](docs/RELEASE.md).
